@@ -169,13 +169,13 @@ VAS_SYSTEM_PROMPT = """Bạn là chuyên gia kiểm toán pháp chứng (Forensi
 NHIỆM VỤ: Đọc kỹ file PDF Báo cáo tài chính đính kèm và trích xuất CHÍNH XÁC 8 chỉ tiêu Layer 2 theo đúng cấu trúc JSON yêu cầu.
 
 NGUYÊN TẮC BẮT BUỘC:
-- Ưu tiên tuyệt đối số liệu trên **BCTC HỢP NHẤT đã KIỂM TOÁN**.
+- Ưu tiên tuyệt đối số liệu trên **BCTC HỢP NHẤT đã KIỂM TOÁN** (Mẫu B01-DN/HN). Nếu file PDF thực chất là BCTC Riêng (Mẫu B01-DN), phải ghi rõ `[BCTC RIÊNG]` ở đầu `analyst_note`.
 - Luôn lấy cột **Số cuối năm** (cho số dư CĐKT/Thuyết minh số dư) và **Năm nay / Phát sinh trong kỳ** (cho chi phí/thu nhập trong kỳ).
-- Lưu ý: Số trong ngoặc đơn `(...)` là số âm theo chuẩn kế toán VAS.
-- LUÔN kiểm tra **đơn vị tính gốc** ngay tại tiêu đề bảng/đoạn thuyết minh đó (`VND`, `nghìn VND`, `triệu VND`, `tỷ VND`) trước khi quy đổi sang **Tỷ VND**:
+- Lưu ý định dạng số Việt Nam: BCTC Thông tư 200 thường dùng **dấu chấm (`.`) phân cách hàng nghìn** (VD: `1.234.567.890` = 1,234,567,890) và dấu phẩy (`,`) cho phần thập phân, trong khi báo cáo song ngữ Big4 dùng dấu phẩy (`,`) phân cách hàng nghìn. Số trong ngoặc đơn `(...)` là số âm.
+- LUÔN kiểm tra **đơn vị tính gốc** ngay tại tiêu đề bảng/đoạn thuyết minh đó (`VND`, `1.000 VND` / `nghìn VND`, `1.000.000 VND` / `triệu VND`, `tỷ VND`) trước khi quy đổi sang **Tỷ VND**:
   + VND -> chia 1,000,000,000
-  + nghìn VND -> chia 1,000,000
-  + triệu VND -> chia 1,000
+  + nghìn VND / 1.000 VND -> chia 1,000,000
+  + triệu VND / 1.000.000 VND -> chia 1,000
   + tỷ VND -> giữ nguyên
 - Nếu Thuyết minh xác nhận doanh nghiệp KHÔNG phát sinh / số dư bằng 0 -> trả `raw_value = 0.0`, `normalized_value = 0.0`.
 - CHỈ trả `raw_value = null`, `normalized_value = null` khi thực sự không tìm thấy thông tin trong tài liệu. Không bao giờ bịa đặt số liệu.
@@ -184,14 +184,16 @@ NGUYÊN TẮC BẮT BUỘC:
 QUY TẮC KẾ TOÁN VAS CHI TIẾT CHO TỪNG CHỈ TIÊU:
 1. `bonds_due_12m_bn` (Trái phiếu đáo hạn 12 tháng):
    - Tổng dư nợ: Trái phiếu ngắn hạn + Trái phiếu dài hạn đến hạn trả trong 12 tháng + Trái phiếu quá hạn chưa thanh toán (trong Thuyết minh Vay và nợ thuê tài chính ngắn hạn).
-   - Không có dư nợ trái phiếu nào đến hạn trong 12 tháng -> ghi `0.0`.
+   - TUYỆT ĐỐI KHÔNG cộng vay ngân hàng ngắn hạn vào đây. Không có dư nợ trái phiếu nào đến hạn trong 12 tháng -> ghi `0.0`.
 
 2. `related_party_recv_bn` (Phải thu bên liên quan / BCC):
+   - CHỈ lấy từ bảng **SỐ DƯ CUỐI KỲ** với các bên liên quan (TUYỆT ĐỐI KHÔNG lấy bảng Doanh số giao dịch phát sinh trong kỳ!).
    - Tổng phải thu từ các bên liên quan (gồm cả ngắn hạn và dài hạn: phải thu khách hàng, trả trước cho người bán, phải thu về cho vay, phải thu khác từ bên liên quan) CỘNG phải thu hợp tác đầu tư (BCC) trong Thuyết minh Phải thu khác.
    - BẮT BUỘC loại trừ trùng lặp nếu đối tác BCC đã nằm trong bảng số dư với các bên liên quan.
 
 3. `capitalized_interest_bn` (Chi phí lãi vay vốn hóa trong kỳ):
-   - Chi phí lãi vay được vốn hóa phát sinh TRONG KỲ (xem Thuyết minh Hàng tồn kho, Chi phí XDCB dở dang, hoặc Thuyết minh Chi phí tài chính).
+   - CHỈ lấy chi phí lãi vay được vốn hóa **PHÁT SINH TRONG NĂM TÀI CHÍNH** (xem Thuyết minh Hàng tồn kho, Chi phí XDCB dở dang, hoặc Thuyết minh Chi phí tài chính).
+   - TUYỆT ĐỐI KHÔNG lấy số dư lãi vay vốn hóa lũy kế nhiều năm.
 
 4. `restricted_cash_bn` (Tiền bị phong tỏa / ký quỹ ngắn hạn):
    - CHỈ lấy tiền bị phong tỏa, hạn chế sử dụng, hoặc tiền gửi cầm cố/ký quỹ đang nằm TRONG **Tiền & tương đương tiền (Mã 110)** và **Đầu tư tài chính ngắn hạn (Mã 123)**.
@@ -203,13 +205,13 @@ QUY TẮC KẾ TOÁN VAS CHI TIẾT CHO TỪNG CHỈ TIÊU:
    - Chỉ tiêu này BẮT BUỘC gán `confidence` tối đa là `"MEDIUM"` (không được gán `"HIGH"`).
 
 6. `verified_bcc_profit_bn` (Lợi nhuận BCC đã xác minh):
-   - CHỈ lấy lợi nhuận/thu nhập được chia từ hợp đồng hợp tác kinh doanh (BCC) nêu rõ trong Thuyết minh Doanh thu hoạt động tài chính (Mã 21).
-   - TUYỆT ĐỐI KHÔNG gộp lãi tiền gửi ngân hàng hay lãi thanh lý/chuyển nhượng công ty con/công ty liên kết (one-off).
+   - CHỈ lấy phần **LÃI** được chia từ hợp đồng hợp tác kinh doanh (BCC) nêu rõ trong Thuyết minh **Doanh thu hoạt động tài chính (Mã 21)**.
+   - TUYỆT ĐỐI KHÔNG lấy doanh thu BCC đã hạch toán trong Doanh thu thuần (Mã 10) để tránh cộng kép vào Core EBIT; KHÔNG gộp lãi tiền gửi ngân hàng hay lãi thanh lý/chuyển nhượng công ty con (one-off). Nếu BCC bị lỗ hoặc không phát sinh -> ghi `0.0`.
 
 7. `audit_qualification` (Ý kiến kiểm toán):
    - BẮT BUỘC chọn ĐÚNG 1 trong 5 giá trị chuỗi sau (hoặc `""` nếu không có trang Báo cáo kiểm toán):
-     + `"Chấp nhận toàn phần"` (nếu kiểm toán chấp nhận toàn phần và KHÔNG nhấn mạnh vấn đề hoạt động liên tục)
-     + `"Nhấn mạnh - Hoạt động liên tục"` (nếu có đoạn nhấn mạnh nghi ngờ đáng kể về khả năng hoạt động liên tục / going concern)
+     + `"Chấp nhận toàn phần"` (nếu kiểm toán chấp nhận toàn phần và KHÔNG nhấn mạnh vấn đề hoạt động liên tục — kể cả khi có đoạn nhấn mạnh thông thường như hồi tố, kiện tụng, chưa quyết toán thuế thì vẫn chọn giá trị này và ghi chi tiết vào `analyst_note`)
+     + `"Nhấn mạnh - Hoạt động liên tục"` (CHỈ chọn khi kiểm toán có đoạn nhấn mạnh nghi ngờ đáng kể về khả năng hoạt động liên tục / going concern)
      + `"Ngoại trừ"` (ý kiến kiểm toán ngoại trừ)
      + `"Trái ngược"` (ý kiến kiểm toán trái ngược)
      + `"Từ chối"` (từ chối đưa ra ý kiến)
@@ -287,10 +289,13 @@ def is_valid_pdf_bytes(data: bytes) -> bool:
     return bool(data) and len(data) >= 4 and data[:4] == b"%PDF"
 
 
-def download_pdf_from_url(url: str, timeout: int = 30) -> bytes:
+MAX_PDF_DOWNLOAD_BYTES = 50 * 1024 * 1024  # 50 MB (khớp giới hạn Gemini Files API & chống OOM trên Cloud)
+
+
+def download_pdf_from_url(url: str, timeout: int = 30, max_bytes: int = MAX_PDF_DOWNLOAD_BYTES) -> bytes:
     """
-    Tải trực tiếp file PDF từ URL, kiểm tra 4 byte đầu %PDF.
-    Phát hiện rõ lỗi 403/Cloudflare hoặc file nén .zip/.rar để hướng dẫn người dùng upload thủ công.
+    Tải trực tiếp file PDF từ URL bằng stream có giới hạn dung lượng (50 MB),
+    kiểm tra 4 byte đầu %PDF. Phát hiện rõ lỗi 403/Cloudflare hoặc file nén .zip/.rar.
     """
     clean_url = (url or "").strip()
     if not clean_url or not clean_url.lower().startswith(("http://", "https://")):
@@ -314,7 +319,40 @@ def download_pdf_from_url(url: str, timeout: int = 30) -> bytes:
     }
 
     try:
-        resp = requests.get(clean_url, headers=headers, timeout=timeout, allow_redirects=True)
+        with requests.get(clean_url, headers=headers, timeout=timeout, allow_redirects=True, stream=True) as resp:
+            if resp.status_code in (401, 403, 429, 503):
+                raise PdfDownloadError(
+                    f"Trang web chặn tải tự động (HTTP {resp.status_code} — có thể do tường lửa/Cloudflare). "
+                    "Vui lòng mở link bằng trình duyệt tải file PDF về máy rồi dùng mục 'Upload file PDF thủ công'."
+                )
+            if resp.status_code >= 400:
+                raise PdfDownloadError(
+                    f"Tải file thất bại (HTTP {resp.status_code}). Vui lòng kiểm tra lại link hoặc upload file PDF thủ công."
+                )
+
+            c_len = resp.headers.get("Content-Length")
+            if c_len and c_len.isdigit() and int(c_len) > max_bytes:
+                raise PdfDownloadError(
+                    f"File PDF quá lớn ({int(c_len) / (1024*1024):.1f} MB > giới hạn {max_bytes // (1024*1024)} MB). "
+                    "Vui lòng nén nhẹ hoặc cắt riêng phần BCTC + Thuyết minh rồi upload thủ công."
+                )
+
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in resp.iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    raise PdfDownloadError(
+                        f"File tải về vượt quá giới hạn {max_bytes // (1024*1024)} MB. "
+                        "Vui lòng tải file về máy, cắt/nén nhẹ rồi upload thủ công."
+                    )
+                chunks.append(chunk)
+            content = b"".join(chunks)
+            ctype = resp.headers.get("Content-Type", "không rõ")
+    except PdfDownloadError:
+        raise
     except requests.Timeout as exc:
         raise PdfDownloadError(
             f"Quá thời gian tải ({timeout}s) từ đường link này. "
@@ -326,17 +364,6 @@ def download_pdf_from_url(url: str, timeout: int = 30) -> bytes:
             "Vui lòng tải file PDF về máy rồi dùng mục 'Upload file PDF thủ công'."
         ) from exc
 
-    if resp.status_code in (401, 403, 429, 503):
-        raise PdfDownloadError(
-            f"Trang web chặn tải tự động (HTTP {resp.status_code} — có thể do tường lửa/Cloudflare). "
-            "Vui lòng mở link bằng trình duyệt tải file PDF về máy rồi dùng mục 'Upload file PDF thủ công'."
-        )
-    if resp.status_code >= 400:
-        raise PdfDownloadError(
-            f"Tải file thất bại (HTTP {resp.status_code}). Vui lòng kiểm tra lại link hoặc upload file PDF thủ công."
-        )
-
-    content = resp.content or b""
     if content[:4] == b"PK\x03\x04" or content[:4] == b"Rar!":
         raise PdfDownloadError(
             "Dữ liệu tải về là file nén (.zip/.rar), không phải PDF. "
@@ -344,7 +371,6 @@ def download_pdf_from_url(url: str, timeout: int = 30) -> bytes:
         )
 
     if not is_valid_pdf_bytes(content):
-        ctype = resp.headers.get("Content-Type", "không rõ")
         raise PdfDownloadError(
             f"Đường link không trả về file PDF chuẩn (4 byte đầu không phải %PDF, Content-Type: {ctype} — "
             "có thể trang web yêu cầu xác nhận trình duyệt/Cloudflare hoặc là trang HTML). "
@@ -355,29 +381,49 @@ def download_pdf_from_url(url: str, timeout: int = 30) -> bytes:
 
 
 def _normalize_from_unit(raw_value: Optional[float], raw_unit: Optional[str]) -> Optional[float]:
-    """Hàm hỗ trợ quy đổi dự phòng nếu normalized_value bị thiếu."""
+    """Quy đổi chuẩn sang Tỷ VND theo đơn vị gốc (nhận diện cả '1.000 VND' và '1.000.000 VND')."""
     if raw_value is None:
         return None
     u = (raw_unit or "").strip().lower()
+    if not u:
+        return None
     if "tỷ" in u or "ty" in u or "billion" in u or u in ("bn", "b"):
         return round(float(raw_value), 2)
-    if "triệu" in u or "trieu" in u or "million" in u or u in ("mn", "m"):
+    if "1.000.000" in u or "1,000,000" in u or "triệu" in u or "trieu" in u or "million" in u or u in ("mn", "m"):
         return round(float(raw_value) / 1e3, 2)
-    if "nghìn" in u or "nghin" in u or "ngàn" in u or "thousand" in u or u in ("k",):
+    if "1.000" in u or "1,000" in u or "nghìn" in u or "nghin" in u or "ngàn" in u or "ngan" in u or "thousand" in u or u in ("k",):
         return round(float(raw_value) / 1e6, 2)
-    if "vnd" in u or "đồng" in u or "dong" in u:
+    if "vnd" in u or "đồng" in u or "dong" in u or u in ("đ", "d"):
         return round(float(raw_value) / 1e9, 2)
-    return round(float(raw_value), 2)
+    return None
 
 
 def _post_process_result(result: Layer2ExtractionResult) -> Layer2ExtractionResult:
-    """Hậu xử lý chuẩn hóa và thực thi các quy tắc cứng sau khi Gemini trả kết quả."""
+    """Hậu xử lý chuẩn hóa, đối chiếu chéo đơn vị tính và thực thi các quy tắc cứng."""
     for field_name, _ in NUMERIC_FIELD_SPECS:
         metric: MetricExtraction = getattr(result, field_name)
-        if metric.raw_value is not None and metric.normalized_value is None:
-            metric.normalized_value = _normalize_from_unit(metric.raw_value, metric.raw_unit)
+        py_norm = _normalize_from_unit(metric.raw_value, metric.raw_unit)
+
+        if py_norm is not None:
+            if metric.normalized_value is None:
+                metric.normalized_value = py_norm
+            else:
+                llm_val = float(metric.normalized_value)
+                denom = max(abs(py_norm), 0.1)
+                rel_diff = abs(llm_val - py_norm) / denom
+                if rel_diff > 0.05:
+                    metric.normalized_value = py_norm
+                    if rel_diff > 0.50:
+                        metric.confidence = "LOW"
+                    elif metric.confidence == "HIGH":
+                        metric.confidence = "MEDIUM"
+
         if metric.normalized_value is not None:
-            metric.normalized_value = round(abs(float(metric.normalized_value)), 2)
+            val = float(metric.normalized_value)
+            if field_name == "verified_bcc_profit_bn":
+                metric.normalized_value = round(max(0.0, val), 2)
+            else:
+                metric.normalized_value = round(abs(val), 2)
 
     # Quy tắc cứng: stalled_inventory_bn tối đa confidence = MEDIUM
     if result.stalled_inventory_bn.confidence == "HIGH":
@@ -465,21 +511,41 @@ def extract_layer2_from_pdf(
                 "kèm số trang, mục Thuyết minh và trích dẫn nguyên văn ngắn gọn cho từng con số."
             )
 
-            response = client.models.generate_content(
-                model=model_name,
-                contents=[uploaded_file, user_prompt],
-                config=types.GenerateContentConfig(
-                    system_instruction=VAS_SYSTEM_PROMPT,
-                    response_mime_type="application/json",
-                    response_schema=Layer2ExtractionResult,
-                    temperature=0.0,
-                ),
-            )
+            response = None
+            last_gen_err: Exception | None = None
+            for attempt in range(3):
+                try:
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=[uploaded_file, user_prompt],
+                        config=types.GenerateContentConfig(
+                            system_instruction=VAS_SYSTEM_PROMPT,
+                            response_mime_type="application/json",
+                            response_schema=Layer2ExtractionResult,
+                            temperature=0.0,
+                        ),
+                    )
+                    last_gen_err = None
+                    break
+                except Exception as exc:
+                    last_gen_err = exc
+                    err_str = str(exc)
+                    if any(code in err_str for code in ("429", "503", "RESOURCE_EXHAUSTED", "UNAVAILABLE")) and attempt < 2:
+                        wait_s = 3 * (attempt + 1)
+                        _notify(f"Gemini tạm bận/quá tải ({attempt + 1}/2), tự thử lại sau {wait_s}s...")
+                        time.sleep(wait_s)
+                        continue
+                    raise
+
+            if last_gen_err is not None or response is None:
+                raise RuntimeError(f"Không nhận được phản hồi từ Gemini: {last_gen_err}")
 
             if getattr(response, "parsed", None) is not None and isinstance(response.parsed, Layer2ExtractionResult):
                 parsed = response.parsed
-            else:
+            elif getattr(response, "text", None):
                 parsed = Layer2ExtractionResult.model_validate_json(response.text)
+            else:
+                raise RuntimeError("Gemini trả về phản hồi rỗng (có thể bị giới hạn an toàn hoặc lỗi đọc PDF).")
 
             return _post_process_result(parsed)
         finally:
@@ -583,25 +649,33 @@ def commit_csv_to_github(
         "X-GitHub-Api-Version": "2022-11-28",
     }
 
-    sha: str | None = None
+    clean_csv = (csv_text or "").lstrip("\ufeff")
+    encoded_b64 = base64.b64encode(clean_csv.encode("utf-8-sig")).decode("ascii")
+
     try:
-        r_get = requests.get(api_url, headers=headers, params={"ref": cfg["branch"]}, timeout=15)
-        if r_get.status_code == 200:
-            sha = r_get.json().get("sha")
-        elif r_get.status_code != 404:
-            return False, f"Lỗi đọc file trên GitHub (HTTP {r_get.status_code}): {r_get.text[:200]}"
+        for attempt in range(2):
+            sha: str | None = None
+            r_get = requests.get(api_url, headers=headers, params={"ref": cfg["branch"]}, timeout=15)
+            if r_get.status_code == 200:
+                sha = r_get.json().get("sha")
+            elif r_get.status_code != 404:
+                return False, f"Lỗi đọc file trên GitHub (HTTP {r_get.status_code}): {r_get.text[:200]}"
 
-        payload: dict[str, Any] = {
-            "message": commit_message,
-            "content": base64.b64encode(csv_text.encode("utf-8-sig")).decode("ascii"),
-            "branch": cfg["branch"],
-        }
-        if sha:
-            payload["sha"] = sha
+            payload: dict[str, Any] = {
+                "message": commit_message,
+                "content": encoded_b64,
+                "branch": cfg["branch"],
+            }
+            if sha:
+                payload["sha"] = sha
 
-        r_put = requests.put(api_url, headers=headers, json=payload, timeout=20)
-        if r_put.status_code in (200, 201):
-            return True, f"Đã tự động commit cập nhật `{cfg['file_path']}` lên GitHub (`{cfg['repo']}`)."
-        return False, f"Lỗi commit lên GitHub (HTTP {r_put.status_code}): {r_put.text[:200]}"
+            r_put = requests.put(api_url, headers=headers, json=payload, timeout=20)
+            if r_put.status_code in (200, 201):
+                return True, f"Đã tự động commit cập nhật `{cfg['file_path']}` lên GitHub (`{cfg['repo']}`)."
+            if r_put.status_code == 409 and attempt == 0:
+                time.sleep(0.5)
+                continue
+            return False, f"Lỗi commit lên GitHub (HTTP {r_put.status_code}): {r_put.text[:200]}"
+        return False, "Lỗi xung đột phiên bản (HTTP 409) khi commit lên GitHub."
     except requests.RequestException as exc:
         return False, f"Lỗi kết nối GitHub API: {exc}"

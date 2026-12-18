@@ -60,7 +60,7 @@ def _compute_forensic_adjustments(row: pd.Series, sector: str) -> tuple[int, flo
     else:
         base_bps = 150
 
-    premium_bps = base_bps + (med_flags * 50) + (high_flags * 150)
+    premium_bps = min(800, base_bps + (med_flags * 50) + (high_flags * 150))
 
     # 2. Biên an toàn yêu cầu (Margin of Safety) & Khuyến nghị cổng lọc
     if score < 35.0:
@@ -74,6 +74,8 @@ def _compute_forensic_adjustments(row: pd.Series, sector: str) -> tuple[int, flo
         stance = "KHÔNG KHUYẾN NGHỊ MUA (Rủi ro cao / Distressed)"
 
     # 3. Khấu trừ tài sản sổ sách bảo thủ (chỉ áp cho tài sản ngoài DCF / vượt ngưỡng chưa dự phòng)
+    stalled_inv = _to_float(row.get("stalled_inventory_bn"), 0.0) or 0.0
+    proj_inv_bn = _to_float(row.get("project_inventory"), 0.0) or 0.0
     if sector == SECTOR_REAL_ESTATE:
         inv_haircut = 0.05 if score < 35.0 else (0.15 if score < 60.0 else 0.30)
         if adv_inv < 0.15 and score >= 35.0:
@@ -84,6 +86,10 @@ def _compute_forensic_adjustments(row: pd.Series, sector: str) -> tuple[int, flo
         recv_haircut = 0.05 if (dso < 120 and score < 35.0) else (0.15 if score < 60.0 else 0.25)
         if high_flags >= 4:
             recv_haircut = min(0.35, recv_haircut + 0.05)
+
+    if stalled_inv > 0 and proj_inv_bn > 0:
+        stalled_ratio = min(1.0, stalled_inv / proj_inv_bn)
+        inv_haircut = max(inv_haircut, min(0.50, 0.50 * stalled_ratio))
 
     return premium_bps, mos_pct, stance, {
         "inventory_haircut_pct": round(inv_haircut, 4),
@@ -123,7 +129,7 @@ def _extract_latest_quarter(
     q_treasury = _g("bsa83")
     q_ta = _g("bsa53") if abs(_g("bsa53")) > 1e-6 else _g("bsa96")
     q_cash_core = _g("bsa2")
-    q_st_htm = _g("bsa5")
+    q_st_htm = max(0.0, _g("bsa5") - abs(_g("bsa6")))
     q_excluded = max(q_st_htm if st_inv_anom else 0.0, max(0.0, float(restricted_cash_bn or 0.0)))
     q_eff_cash = round(max(0.0, (q_cash_core + q_st_htm) - q_excluded), 2)
     return {
@@ -166,7 +172,11 @@ def build_forensic_contract(symbol: str, sector_override: str | None = None) -> 
     sector_val = "REAL_ESTATE_DEV" if sector == SECTOR_REAL_ESTATE else "CONSTRUCTION"
     distressed = bool(float(last["risk_score"]) >= 60.0 or bool(last.get("floor_triggered", False)))
 
-    ebitda_est = float(last.get("core_ebit", 0.0) or 0.0) + float(last.get("depreciation", 0.0) or 0.0)
+    fin_inc_last = _to_float(last.get("fin_income"), 0.0) or 0.0
+    bcc_last = _to_float(last.get("verified_bcc_profit_bn"), 0.0) or 0.0
+    bcc_adj = min(max(0.0, bcc_last), max(0.0, fin_inc_last))
+    adj_core_ebit_last = (float(last.get("core_ebit", 0.0) or 0.0)) + bcc_adj
+    ebitda_est = adj_core_ebit_last + float(last.get("depreciation", 0.0) or 0.0)
     rc_last = _to_float(last.get("restricted_cash_bn"), 0.0) or 0.0
     q_info = _extract_latest_quarter(
         raw,
@@ -201,7 +211,7 @@ def build_forensic_contract(symbol: str, sector_override: str | None = None) -> 
             "unit": "Tỷ VND",
             "revenue_bn": _to_float(last["revenue"], 0.0),
             "gross_profit_bn": _to_float(last["gross_profit"], 0.0),
-            "core_ebit_bn": _to_float(last["core_ebit"], 0.0),
+            "core_ebit_bn": round(adj_core_ebit_last, 2),
             "ebitda_est_bn": round(ebitda_est, 2),
             "net_income_bn": _to_float(last["net_income"], 0.0),
             "cfo_bn": _to_float(last["cfo"], 0.0),

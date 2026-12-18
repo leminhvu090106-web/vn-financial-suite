@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-10 09:37:43",
+  "generated_at": "2026-12-19 00:56:44",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "NVL",
   "company_name": "Novaland",
@@ -14,10 +14,10 @@
     "investment_stance": "KHÔNG KHUYẾN NGHỊ MUA (Rủi ro cao / Distressed)",
     "required_margin_of_safety_pct": 1.0,
     "floor_triggered": true,
-    "floor_reason": "Kích hoạt 7 cờ HIGH (>= 3); Vi phạm sàn thanh khoản sinh tồn (Vay NH/Tiền = 7.29x >= 5x & CFO 3Y < 0); Cờ trọng yếu từ Thuyết minh Layer 2 (Kiểm toán / Trái phiếu đáo hạn)",
+    "floor_reason": "Kích hoạt 7 cờ HIGH (>= 3); Vi phạm sàn thanh khoản sinh tồn (Vay NH/Tiền = 7.29x >= 5x & CFO 3Y < 0); Cờ trọng yếu từ Thuyết minh Layer 2 (Kiểm toán / Trái phiếu đáo hạn / Tồn kho vướng pháp lý)",
     "high_flags": 7,
     "medium_flags": 3,
-    "forensic_risk_premium_bps": 1350,
+    "forensic_risk_premium_bps": 800,
     "asset_haircuts": {
       "inventory_haircut_pct": 0.35,
       "receivables_haircut_pct": 0.15
@@ -39,7 +39,7 @@
     "unit": "Tỷ VND",
     "revenue_bn": 6965.7483,
     "gross_profit_bn": 4425.221,
-    "core_ebit_bn": 2524.2974,
+    "core_ebit_bn": 2524.3,
     "ebitda_est_bn": 3567.99,
     "net_income_bn": 1861.4075,
     "cfo_bn": -6145.392,

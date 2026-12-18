@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-10 09:37:43",
+  "generated_at": "2026-12-19 00:56:44",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "DIG",
   "company_name": "DIC Corp",
@@ -32,7 +32,7 @@
     "unit": "Tỷ VND",
     "revenue_bn": 4717.6672,
     "gross_profit_bn": 1116.2518,
-    "core_ebit_bn": 844.7155,
+    "core_ebit_bn": 844.72,
     "ebitda_est_bn": 917.32,
     "net_income_bn": 606.4068,
     "cfo_bn": 2167.8074,

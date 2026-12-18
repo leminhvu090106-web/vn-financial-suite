@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-10 09:37:44",
+  "generated_at": "2026-12-19 00:56:45",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "HHV",
   "company_name": "Đầu tư Hạ tầng Giao thông Đèo Cả",
@@ -31,7 +31,7 @@
     "unit": "Tỷ VND",
     "revenue_bn": 3801.3716,
     "gross_profit_bn": 1615.9153,
-    "core_ebit_bn": 1537.5921,
+    "core_ebit_bn": 1537.59,
     "ebitda_est_bn": 1968.22,
     "net_income_bn": 671.1836,
     "cfo_bn": 1828.883,

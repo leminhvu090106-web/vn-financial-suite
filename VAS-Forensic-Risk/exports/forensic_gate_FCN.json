@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-10 09:37:44",
+  "generated_at": "2026-12-19 00:56:45",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "FCN",
   "company_name": "FECON",
@@ -32,7 +32,7 @@
     "unit": "Tỷ VND",
     "revenue_bn": 4862.7236,
     "gross_profit_bn": 702.9215,
-    "core_ebit_bn": 379.7135,
+    "core_ebit_bn": 379.71,
     "ebitda_est_bn": 512.12,
     "net_income_bn": 95.2472,
     "cfo_bn": -86.183,

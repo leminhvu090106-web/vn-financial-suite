@@ -118,12 +118,20 @@ def compute_forensic_metrics(df_vas: pd.DataFrame) -> pd.DataFrame:
         core_ebit = r["core_ebit"]
         ebit = r["ebit"]
         gross_profit = r["gross_profit"]
+        fin_income_val = float(r.get("fin_income", 0.0) or 0.0)
+        bcc_l2_raw = r.get("verified_bcc_profit_bn", np.nan)
+        bcc_adj = (
+            min(float(bcc_l2_raw), max(0.0, fin_income_val))
+            if (pd.notna(bcc_l2_raw) and float(bcc_l2_raw) > 0.0)
+            else 0.0
+        )
+        adj_core_ebit = core_ebit + bcc_adj
         cash_core = r["cash"]
         st_htm = r["st_htm_inv"]
 
         df.at[i, "gross_margin"] = _safe_div(gross_profit, rev)
         df.at[i, "asset_turnover"] = _safe_div(rev, ta)
-        df.at[i, "core_roa"] = _safe_div(core_ebit, ta)
+        df.at[i, "core_roa"] = _safe_div(adj_core_ebit, ta)
         df.at[i, "cfo_to_ni"] = _safe_div(cfo, ni) if ni > 0 else np.nan
         df.at[i, "accrual_ratio"] = _safe_div(ni - cfo, ta)
 
@@ -169,15 +177,9 @@ def compute_forensic_metrics(df_vas: pd.DataFrame) -> pd.DataFrame:
             if p["equity"] > 0 and (abs(eq_non_ni) / p["equity"]) >= 0.05 and abs(eq_non_ni) >= 500.0:
                 eq_jump_anom = True
 
-            # Tốc độ tăng trưởng Tồn kho dự án & Nợ vay ròng YoY (dùng cho YoY Growth Penalty Nhóm 3)
+            # Tốc độ tăng trưởng Tồn kho dự án YoY (dùng cho YoY Growth Penalty Nhóm 3)
             if float(p["project_inventory"]) > 10.0:
                 df.at[i, "proj_inv_yoy"] = (float(r["project_inventory"]) - float(p["project_inventory"])) / float(p["project_inventory"])
-            p_eff_cash = float(df.at[i - 1, "effective_cash_buf"]) if pd.notna(df.at[i - 1, "effective_cash_buf"]) else (float(p["cash"]) + float(p["st_htm_inv"]))
-            p_net_debt = float(p["total_debt"]) - p_eff_cash
-            cur_eff_cash_tmp = cash_core if st_inv_anom else (cash_core + st_htm)
-            cur_net_debt_tmp = float(r["total_debt"]) - cur_eff_cash_tmp
-            if p_net_debt > 100.0:
-                df.at[i, "net_debt_yoy"] = (cur_net_debt_tmp - p_net_debt) / p_net_debt
 
         df.at[i, "cash_recon_anomaly"] = cash_recon_anom
         df.at[i, "st_inv_anomaly"] = st_inv_anom
@@ -222,26 +224,31 @@ def compute_forensic_metrics(df_vas: pd.DataFrame) -> pd.DataFrame:
         cap_int_l2 = r.get("capitalized_interest_bn", np.nan)
         is_stressed = False
         if pd.notna(cap_int_l2) and float(cap_int_l2) >= 0.0:
-            # Ưu tiên Layer 2: Lãi vay KQKD + Lãi vay vốn hóa từ Thuyết minh
-            eff_int_norm = int_exp + float(cap_int_l2)
+            # Ưu tiên Layer 2: max(Lãi vay KQKD + Lãi vay vốn hóa, Lãi vay thực trả LCTT)
+            eff_int_base = max(int_exp + float(cap_int_l2), int_paid)
         else:
-            # Chỉ kích hoạt sàn 8% khi nợ vay trọng yếu, có nợ ròng dương, và tỷ lệ lãi/nợ < 4.5%
-            debt_material = (ta > 0) and (avg_debt / ta >= 0.10) and (net_debt > 0.0)
-            if debt_material and pd.notna(implied_rate) and implied_rate < 0.045:
-                eff_int_norm = avg_debt * 0.08
-                is_stressed = True
-            else:
-                eff_int_norm = eff_int_raw
+            eff_int_base = eff_int_raw
 
-        bcc_l2 = r.get("verified_bcc_profit_bn", np.nan)
-        core_ebit_for_icr = core_ebit + (float(bcc_l2) if (pd.notna(bcc_l2) and float(bcc_l2) > 0.0) else 0.0)
+        # Luôn kiểm tra sàn lãi suất 8% khi nợ vay trọng yếu, có nợ ròng dương, và lãi suất hàm ý < 4.5%
+        implied_check = _safe_div(eff_int_base, avg_debt) if avg_debt > 0.1 else np.nan
+        debt_material = (ta > 0) and (avg_debt / ta >= 0.10) and (net_debt > 0.0)
+        if debt_material and pd.notna(implied_check) and implied_check < 0.045:
+            eff_int_norm = avg_debt * 0.08
+            is_stressed = True
+        else:
+            eff_int_norm = eff_int_base
 
         df.at[i, "eff_interest_norm"] = eff_int_norm
         df.at[i, "is_icr_stressed"] = is_stressed
-        df.at[i, "icr_norm"] = _safe_div(core_ebit_for_icr, eff_int_norm) if eff_int_norm > 0.01 else np.nan
+        df.at[i, "icr_norm"] = _safe_div(adj_core_ebit, eff_int_norm) if eff_int_norm > 0.01 else np.nan
 
-        # Bất thường lợi nhuận phi cốt lõi (EBIT > Lợi nhuận gộp đáng kể — KHÔNG yêu cầu Core EBIT > 0)
-        if ebit > 0 and gross_profit > 0 and (ebit > gross_profit * 1.10) and ((ebit - core_ebit) >= 100.0 or (ta > 0 and (ebit - core_ebit) / ta > 0.005)):
+        # Bất thường lợi nhuận phi cốt lõi (so sánh EBIT với Core EBIT đã cộng LN BCC xác minh)
+        if (
+            ebit > 0
+            and gross_profit > 0
+            and (ebit > (gross_profit + bcc_adj) * 1.10)
+            and ((ebit - adj_core_ebit) >= 100.0 or (ta > 0 and (ebit - adj_core_ebit) / ta > 0.005))
+        ):
             df.at[i, "non_core_ebit_anomaly"] = True
 
         # --- PHẢI THU, TIẾN ĐỘ, DỰ PHÒNG & TỒN KHO ĐẶC THÙ VAS ---
@@ -295,9 +302,9 @@ def compute_forensic_metrics(df_vas: pd.DataFrame) -> pd.DataFrame:
 
             sgi = _clip(_safe_div(rev, p["revenue"], 1.0), 0.2, 5.0)
 
-            # DEPI: cộng TSCĐ hữu hình + BĐS đầu tư ở mẫu số (khớp phạm vi khấu hao Mã 02 LCTT)
-            dep_base_t = r["depreciation"] + r["ppe_net"] + r["investment_property"]
-            dep_base_p = p["depreciation"] + p["ppe_net"] + p["investment_property"]
+            # DEPI: dùng tổng TSCĐ (Mã 220 gồm cả TSCĐ vô hình BOT) + BĐS đầu tư ở mẫu số (khớp phạm vi Mã 02 LCTT)
+            dep_base_t = r["depreciation"] + r["fixed_assets"] + r["investment_property"]
+            dep_base_p = p["depreciation"] + p["fixed_assets"] + p["investment_property"]
             dep_rate_t = _safe_div(r["depreciation"], dep_base_t, 0.0)
             dep_rate_p = _safe_div(p["depreciation"], dep_base_p, 0.0)
             depi = _clip(_safe_div(dep_rate_p, dep_rate_t, 1.0), 0.2, 3.0) if dep_rate_t > 0.005 else 1.0
@@ -386,6 +393,7 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
     gm = row.get("gross_margin", np.nan)
     m_score = row.get("beneish_m_score", np.nan)
     eff_cash = float(row.get("effective_cash_buf", 0.0) or 0.0)
+    eq_val = float(row.get("equity", 0.0) or 0.0)
 
     st_inv_anom = bool(row.get("st_inv_anomaly", False))
     cash_recon_anom = bool(row.get("cash_recon_anomaly", False))
@@ -420,7 +428,16 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
                     f"Vay ngắn hạn / Tiền mặt khả dụng = {st_debt_cash:.2f}x. Cần theo dõi dòng tiền đáo hạn.",
                 )
 
-        if pd.notna(net_d_e):
+        if eq_val <= 0:
+            liq_pts += 9.0
+            _add_flag(
+                flags,
+                "HIGH",
+                "Thanh khoản & Nợ ngắn hạn",
+                "Âm vốn chủ sở hữu",
+                f"Vốn chủ sở hữu = {eq_val:,.1f} tỷ VND (<= 0). Rủi ro mất khả năng thanh toán nghiêm trọng.",
+            )
+        elif pd.notna(net_d_e):
             if net_d_e >= 1.2:
                 liq_pts += 9.0
                 _add_flag(
@@ -470,6 +487,15 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
                 "Chất lượng Dòng tiền",
                 "Lỗ lũy kế 3 năm kèm đốt tiền mặt kinh doanh",
                 f"Lũy kế 3 năm: LNST = {ni_3y:,.1f} tỷ VND, CFO = {cfo_3y:,.1f} tỷ VND. Doanh nghiệp vừa thua lỗ vừa thâm hụt dòng tiền thực.",
+            )
+        elif ni_3y <= 0 and cfo_3y >= 0:
+            cf_pts += 6.0
+            _add_flag(
+                flags,
+                "MEDIUM",
+                "Chất lượng Dòng tiền",
+                "Lỗ lũy kế 3 năm dù dòng tiền kinh doanh dương",
+                f"Lũy kế 3 năm: LNST = {ni_3y:,.1f} tỷ VND (<= 0), CFO = {cfo_3y:,.1f} tỷ VND. Cần kiểm tra chất lượng thu hồi vốn/bán tài sản.",
             )
         elif pd.notna(cfo_ni_3y):
             if cfo_ni_3y < 0.0:
@@ -663,7 +689,17 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
 
         # 1. PHẢI THU, TIẾN ĐỘ & CHIẾM DỤNG VỐN (Tối đa 35 điểm)
         recv_pts = 0.0
-        if pd.notna(op_recv_eq):
+        op_recv_val = float(row.get("trade_receivables", 0.0) or 0.0) + float(row.get("poc_receivables", 0.0) or 0.0)
+        if eq_val <= 0 and op_recv_val > 0:
+            recv_pts += 14.0
+            _add_flag(
+                flags,
+                "HIGH",
+                "Phải thu & Thu hồi vốn",
+                "Âm vốn chủ sở hữu trong khi còn dư nợ phải thu hoạt động",
+                f"VCSH = {eq_val:,.1f} tỷ VND (<= 0) và (Phải thu KH + Tiến độ HĐXD) = {op_recv_val:,.1f} tỷ VND.",
+            )
+        elif pd.notna(op_recv_eq):
             if op_recv_eq >= 1.5:
                 recv_pts += 14.0
                 _add_flag(
@@ -1053,6 +1089,7 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
     # ================= LAYER 2 THUYẾT MINH (OVERLAY ĐỘC LẬP) =================
     bonds_due = row.get("bonds_due_12m_bn", np.nan)
     rp_recv = row.get("related_party_recv_bn", np.nan)
+    stalled_inv = row.get("stalled_inventory_bn", np.nan)
     audit_q_raw = str(row.get("audit_qualification", "") or "").strip()
     audit_q_low = audit_q_raw.lower()
     audit_severe_keywords = (
@@ -1063,22 +1100,31 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
         "qualified",
         "adverse",
         "disclaimer",
-        "emphasis",
         "going concern",
     )
     layer2_severe = False
 
-    if pd.notna(bonds_due) and float(bonds_due) > 0 and eff_cash > 0:
-        ratio_b = float(bonds_due) / eff_cash
-        if ratio_b >= 1.0:
+    if pd.notna(bonds_due) and float(bonds_due) > 0:
+        if eff_cash <= 0:
             layer2_severe = True
             _add_flag(
                 layer2_flags,
                 "HIGH",
                 "Thuyết minh (Layer 2)",
-                "Trái phiếu đáo hạn 12 tháng vượt toàn bộ tiền mặt khả dụng",
-                f"Trái phiếu đáo hạn 12T = {float(bonds_due):,.1f} tỷ ({ratio_b:.2f}x đệm tiền mặt khả dụng).",
+                "Trái phiếu đáo hạn 12 tháng khi tiền mặt khả dụng bằng 0",
+                f"Trái phiếu đáo hạn 12T = {float(bonds_due):,.1f} tỷ VND trong khi đệm tiền mặt khả dụng = 0 tỷ VND.",
             )
+        else:
+            ratio_b = float(bonds_due) / eff_cash
+            if ratio_b >= 1.0:
+                layer2_severe = True
+                _add_flag(
+                    layer2_flags,
+                    "HIGH",
+                    "Thuyết minh (Layer 2)",
+                    "Trái phiếu đáo hạn 12 tháng vượt toàn bộ tiền mặt khả dụng",
+                    f"Trái phiếu đáo hạn 12T = {float(bonds_due):,.1f} tỷ ({ratio_b:.2f}x đệm tiền mặt khả dụng).",
+                )
     if pd.notna(rp_recv) and row.get("total_assets", 0.0) > 0 and (float(rp_recv) / row["total_assets"]) >= 0.10:
         _add_flag(
             layer2_flags,
@@ -1087,6 +1133,30 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
             "Phải thu bên liên quan / BCC vượt 10% Tổng tài sản",
             f"Phải thu bên liên quan = {float(rp_recv):,.1f} tỷ ({float(rp_recv) / row['total_assets']*100:.1f}% Tổng TS).",
         )
+    if pd.notna(stalled_inv) and float(stalled_inv) > 0:
+        ta_l2 = float(row.get("total_assets", 0.0) or 0.0)
+        proj_inv_l2 = float(row.get("project_inventory", 0.0) or 0.0)
+        eq_l2 = float(row.get("equity", 0.0) or 0.0)
+        stalled_to_ta = (float(stalled_inv) / ta_l2) if ta_l2 > 0 else 0.0
+        stalled_to_inv = (float(stalled_inv) / proj_inv_l2) if proj_inv_l2 > 0 else 0.0
+        if stalled_to_ta >= 0.15 or stalled_to_inv >= 0.30:
+            if stalled_to_ta >= 0.25 or (eq_l2 > 0 and float(stalled_inv) >= eq_l2):
+                layer2_severe = True
+            _add_flag(
+                layer2_flags,
+                "HIGH",
+                "Thuyết minh (Layer 2)",
+                "Tồn kho dự án vướng pháp lý / đình trệ ở mức trọng yếu",
+                f"Tồn kho vướng pháp lý = {float(stalled_inv):,.1f} tỷ ({stalled_to_ta*100:.1f}% Tổng TS; {stalled_to_inv*100:.1f}% Tồn kho dự án).",
+            )
+        elif stalled_to_ta >= 0.05:
+            _add_flag(
+                layer2_flags,
+                "MEDIUM",
+                "Thuyết minh (Layer 2)",
+                "Có tồn kho dự án vướng pháp lý / chậm tiến độ",
+                f"Tồn kho vướng pháp lý = {float(stalled_inv):,.1f} tỷ ({stalled_to_ta*100:.1f}% Tổng TS).",
+            )
     if audit_q_low and any(kw in audit_q_low for kw in audit_severe_keywords):
         layer2_severe = True
         _add_flag(
@@ -1106,6 +1176,9 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
     high_floor_triggered = False
     warn_floor_triggered = False
 
+    if float(row.get("equity", 0.0) or 0.0) <= 0:
+        high_floor_triggered = True
+        floor_reasons.append("Âm vốn chủ sở hữu (VCSH <= 0)")
     if high_cnt >= 3:
         high_floor_triggered = True
         floor_reasons.append(f"Kích hoạt {high_cnt} cờ HIGH (>= 3)")
@@ -1114,7 +1187,7 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
         floor_reasons.append(f"Vi phạm sàn thanh khoản sinh tồn (Vay NH/Tiền = {st_debt_cash:.2f}x >= 5x & CFO 3Y < 0)")
     if layer2_severe:
         high_floor_triggered = True
-        floor_reasons.append("Cờ trọng yếu từ Thuyết minh Layer 2 (Kiểm toán / Trái phiếu đáo hạn)")
+        floor_reasons.append("Cờ trọng yếu từ Thuyết minh Layer 2 (Kiểm toán / Trái phiếu đáo hạn / Tồn kho vướng pháp lý)")
 
     if not high_floor_triggered and high_cnt >= 1:
         warn_floor_triggered = True

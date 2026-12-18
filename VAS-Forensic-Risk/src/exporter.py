@@ -33,10 +33,41 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from src.config import SECTOR_LABELS, SECTOR_REAL_ESTATE
 from src.vas_mapper import load_notes_override
 
+from xml.sax.saxutils import escape as _xml_escape_raw
+
 # ================= HỖ TRỢ FONT TIẾNG VIỆT CHO PDF & MATPLOTLIB =================
 _FONT_REGISTERED = False
 _FONT_REGULAR = "Helvetica"
 _FONT_BOLD = "Helvetica-Bold"
+
+
+def _xml_esc(val: Any) -> str:
+    """Escape ký tự XML (&, <, >) trước khi đưa vào ReportLab Paragraph để chống crash."""
+    if val is None or (isinstance(val, float) and pd.isna(val)):
+        return ""
+    return _xml_escape_raw(str(val))
+
+
+def _safe_str(val: Any) -> str:
+    if val is None or (isinstance(val, float) and pd.isna(val)):
+        return ""
+    s = str(val).strip()
+    return "" if s.lower() == "nan" else s
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    if val is None or (isinstance(val, float) and pd.isna(val)):
+        return default
+    try:
+        num = float(val)
+        return default if pd.isna(num) else num
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_sheet_title(prefix: str, symbol: str) -> str:
+    clean_sym = "".join(ch for ch in str(symbol) if ch not in r':\/?*[]')[:18] or "DN"
+    return f"{prefix}_{clean_sym}"[:31]
 
 
 def _register_vietnamese_fonts() -> tuple[str, str]:
@@ -44,12 +75,14 @@ def _register_vietnamese_fonts() -> tuple[str, str]:
     if _FONT_REGISTERED:
         return _FONT_REGULAR, _FONT_BOLD
 
+    mpl_ttf_dir = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
     candidates = [
         ("ArialVN", "C:/Windows/Fonts/arial.ttf", "ArialVNBold", "C:/Windows/Fonts/arialbd.ttf"),
         ("TahomaVN", "C:/Windows/Fonts/tahoma.ttf", "TahomaVNBold", "C:/Windows/Fonts/tahomabd.ttf"),
         ("SegoeVN", "C:/Windows/Fonts/segoeui.ttf", "SegoeVNBold", "C:/Windows/Fonts/segoeuib.ttf"),
         ("DejaVuVN", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "DejaVuVNBold", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
         ("LiberationVN", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "LiberationVNBold", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+        ("MplDejaVuVN", str(mpl_ttf_dir / "DejaVuSans.ttf"), "MplDejaVuVNBold", str(mpl_ttf_dir / "DejaVuSans-Bold.ttf")),
     ]
     for reg_name, reg_path, bold_name, bold_path in candidates:
         if Path(reg_path).exists() and Path(bold_path).exists():
@@ -290,6 +323,7 @@ def export_to_excel(
     symbol: str,
     meta: dict[str, str],
     df_vas_full: pd.DataFrame | None = None,
+    notes_df: pd.DataFrame | None = None,
 ) -> bytes:
     """Xuất báo cáo Audit Trail 7 sheets ra bytes (.xlsx) với công thức Excel sống."""
     wb = Workbook()
@@ -297,20 +331,32 @@ def export_to_excel(
     # --- Sheet 1: Tổng quan 12 mã ---
     ws_sum = wb.active
     ws_sum.title = "Tong_Quan_12_Ma"
-    _write_df_to_sheet(ws_sum, summary_df)
-    risk_col = None
-    for idx, col_name in enumerate(summary_df.columns, start=1):
-        if "Mức rủi ro" in str(col_name) or "Latest_Level" in str(col_name):
-            risk_col = idx
-            break
-    _style_sheet(ws_sum, risk_col_idx=risk_col)
+    if summary_df is not None and not summary_df.empty:
+        _write_df_to_sheet(ws_sum, summary_df)
+        risk_col = None
+        for idx, col_name in enumerate(summary_df.columns, start=1):
+            if "Mức rủi ro" in str(col_name) or "Latest_Level" in str(col_name):
+                risk_col = idx
+                break
+        _style_sheet(ws_sum, risk_col_idx=risk_col)
+    else:
+        ws_sum.append(["Thông báo"])
+        ws_sum.append(["Chưa có dữ liệu tổng quan."])
+
+    if company_df is None or company_df.empty or "year" not in company_df.columns:
+        ws_empty = wb.create_sheet(title=_safe_sheet_title("Thong_Bao", symbol))
+        ws_empty.append(["Thông báo"])
+        ws_empty.append([f"Không có dữ liệu BCTC cho mã {symbol}."])
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
 
     vas_src = (
         df_vas_full.sort_values("year").reset_index(drop=True)
-        if (df_vas_full is not None and not df_vas_full.empty)
+        if (df_vas_full is not None and not df_vas_full.empty and "year" in df_vas_full.columns)
         else company_df.sort_values("year").reset_index(drop=True)
     )
-    vas_sheet_name = f"BCTC_VAS_{symbol}"
+    vas_sheet_name = _safe_sheet_title("BCTC_VAS", symbol)
 
     vas_spec = [
         ("year", "Năm"),                                                    # A
@@ -542,7 +588,7 @@ def export_to_excel(
         _style_sheet(ws_bd, pct_cols={5})
 
     # --- Sheet 6: Chi tiết Red Flags ---
-    ws_flg = wb.create_sheet(title=f"RedFlags_{symbol}")
+    ws_flg = wb.create_sheet(title=_safe_sheet_title("RedFlags", symbol))
     flag_rows = []
     for yr in sorted(flags_by_year.keys(), reverse=True):
         yr_flags = flags_by_year.get(yr, [])
@@ -551,12 +597,14 @@ def export_to_excel(
         else:
             for f in yr_flags:
                 flag_rows.append({"Mã CP": symbol, "Năm": yr, "Mức độ": f["severity"], "Nhóm rủi ro": f["category"], "Cảnh báo": f["title"], "Chi tiết": f["detail"]})
+    if not flag_rows:
+        flag_rows.append({"Mã CP": symbol, "Năm": "", "Mức độ": "AN TOÀN", "Nhóm rủi ro": "Tổng quan", "Cảnh báo": "Không ghi nhận Red Flag trọng yếu", "Chi tiết": ""})
     _write_df_to_sheet(ws_flg, pd.DataFrame(flag_rows))
     _style_sheet(ws_flg, risk_col_idx=3)
 
-    # --- Sheet 7: Layer2_ThuyetMinh (đồng bộ tự động từ data/layer2_notes.csv) ---
+    # --- Sheet 7: Layer2_ThuyetMinh (ưu tiên notes_df truyền từ session_state trên Cloud) ---
     ws_l2 = wb.create_sheet(title="Layer2_ThuyetMinh")
-    notes_df = load_notes_override()
+    notes_src = notes_df.copy() if (notes_df is not None) else load_notes_override()
     l2_rename = {
         "symbol": "Mã CP",
         "year": "Năm",
@@ -565,10 +613,11 @@ def export_to_excel(
         "capitalized_interest_bn": "Lãi vay vốn hóa (Tỷ)",
         "restricted_cash_bn": "Tiền bị phong tỏa / ký quỹ (Tỷ)",
         "stalled_inventory_bn": "Tồn kho vướng pháp lý (Tỷ)",
+        "verified_bcc_profit_bn": "Lợi nhuận BCC xác minh (Tỷ)",
         "audit_qualification": "Ý kiến kiểm toán",
         "analyst_note": "Ghi chú từ Thuyết minh BCTC",
     }
-    _write_df_to_sheet(ws_l2, notes_df.rename(columns=l2_rename))
+    _write_df_to_sheet(ws_l2, notes_src.rename(columns=l2_rename))
     _style_sheet(ws_l2)
 
     buf = io.BytesIO()
@@ -632,14 +681,14 @@ def export_company_pdf(
 
     story = []
     # Header trung lập + minh bạch nguồn kiểm toán
-    story.append(Paragraph(f"PHIẾU THẨM ĐỊNH RỦI RO FORENSIC — {symbol}", s_title))
+    story.append(Paragraph(f"PHIẾU THẨM ĐỊNH RỦI RO FORENSIC — {_xml_esc(symbol)}", s_title))
     story.append(
         Paragraph(
-            f"<b>Doanh nghiệp:</b> {meta.get('name', symbol)} &nbsp;|&nbsp; "
-            f"<b>Ngành thẩm định:</b> {sector_label} &nbsp;|&nbsp; "
+            f"<b>Doanh nghiệp:</b> {_xml_esc(meta.get('name', symbol))} &nbsp;|&nbsp; "
+            f"<b>Ngành thẩm định:</b> {_xml_esc(sector_label)} &nbsp;|&nbsp; "
             f"<b>BCTC Hợp nhất Năm {selected_year}</b> (Cần đối chiếu trạng thái kiểm toán)<br/>"
             f"<b>Ngày xuất:</b> {datetime.now().strftime('%d/%m/%Y %H:%M')} &nbsp;|&nbsp; "
-            f"<b>Khung chuẩn:</b> VAS (Thông tư 200) — Mẫu chuyên biệt {sector_label}",
+            f"<b>Khung chuẩn:</b> VAS (Thông tư 200) — Mẫu chuyên biệt {_xml_esc(sector_label)}",
             s_sub,
         )
     )
@@ -681,11 +730,14 @@ def export_company_pdf(
     story.append(kpi_tbl)
     if floor_lifted:
         story.append(Spacer(1, 1.5 * mm))
-        story.append(Paragraph(f"<b>Sàn rủi ro kích hoạt:</b> Điểm gốc Layer 1 = {float(target_row.get('raw_score', risk_score)):.1f} được nâng lên 60.0 do {target_row.get('floor_reason', '')}.", s_body))
+        floor_rsn = _xml_esc(_safe_str(target_row.get("floor_reason", "")))
+        story.append(Paragraph(f"<b>Sàn rủi ro kích hoạt:</b> Điểm gốc Layer 1 = {_safe_float(target_row.get('raw_score'), risk_score):.1f} được nâng lên {risk_score:.1f} do {floor_rsn}.", s_body))
     story.append(Spacer(1, 2 * mm))
 
-    # 2. Diễn biến lịch sử 2019–2025 (Dải 2 biểu đồ matplotlib 300 DPI)
-    story.append(Paragraph("2. Diễn biến rủi ro & Dòng tiền lịch sử (2019–2025)", s_h2))
+    # 2. Diễn biến lịch sử (Dải 2 biểu đồ matplotlib 300 DPI — lấy khoảng năm động)
+    yr_min = int(company_df["year"].min())
+    yr_max = int(company_df["year"].max())
+    story.append(Paragraph(f"2. Diễn biến rủi ro & Dòng tiền lịch sử ({yr_min}–{yr_max})", s_h2))
     chart_buf = _build_history_chart_png(company_df, symbol)
     story.append(RLImage(chart_buf, width=182 * mm, height=49 * mm))
     story.append(Spacer(1, 1.5 * mm))
@@ -696,7 +748,7 @@ def export_company_pdf(
         story.append(Paragraph(f"3. Phân rã điểm rủi ro theo 5 nhóm tiêu chí (Năm {selected_year})", s_h2))
         bd_rows = [["Nhóm tiêu chí (Layer 1)", "Điểm / Tối đa", "Chỉ số cấu thành chính"]]
         for item in b_list:
-            bd_rows.append([Paragraph(str(item["group"]), s_body), f"{item['score']:.1f} / {item['max_score']:.0f}", Paragraph(str(item.get("metrics", "")), s_body)])
+            bd_rows.append([Paragraph(_xml_esc(item["group"]), s_body), f"{item['score']:.1f} / {item['max_score']:.0f}", Paragraph(_xml_esc(item.get("metrics", "")), s_body)])
         bd_tbl = Table(bd_rows, colWidths=[50 * mm, 24 * mm, 108 * mm])
         bd_tbl.setStyle(
             TableStyle(
@@ -749,10 +801,10 @@ def export_company_pdf(
     peer_rows = [["Chỉ tiêu đặc thù ngành", f"{symbol} ({selected_year})", med_col_title, "Ngưỡng an toàn"]]
     for lbl, key, suf, is_pct, safe_rng in peer_spec:
         val_dn = target_row.get(key)
-        if key == "cfo_to_ni_3y" and pd.isna(val_dn) and float(target_row.get("ni_3y_sum", 0) or 0) <= 0:
-            c3 = float(target_row.get("cfo_3y_sum", 0) or 0)
+        if key == "cfo_to_ni_3y" and pd.isna(val_dn) and _safe_float(target_row.get("ni_3y_sum"), 0.0) <= 0:
+            c3 = _safe_float(target_row.get("cfo_3y_sum"), 0.0)
             dn_str = "Lỗ & CFO âm" if c3 < 0 else "Lỗ, CFO dương"
-        elif key == "net_debt_to_equity" and pd.isna(val_dn) and float(target_row.get("equity", 0) or 0) <= 0:
+        elif key == "net_debt_to_equity" and pd.isna(val_dn) and _safe_float(target_row.get("equity"), 0.0) <= 0:
             dn_str = "Âm VCSH"
         else:
             dec = 0 if "ngày" in suf else (1 if is_pct else 2)
@@ -760,7 +812,7 @@ def export_company_pdf(
         med_val = sector_medians.get(key)
         dec_m = 0 if "ngày" in suf else (1 if is_pct else 2)
         med_str = _fmt_num(med_val, suffix=suf, decimals=dec_m, pct=is_pct)
-        peer_rows.append([Paragraph(lbl, s_body), dn_str, med_str, safe_rng])
+        peer_rows.append([Paragraph(_xml_esc(lbl), s_body), dn_str, med_str, safe_rng])
 
     peer_tbl = Table(peer_rows, colWidths=[82 * mm, 30 * mm, 38 * mm, 32 * mm])
     peer_tbl.setStyle(
@@ -803,7 +855,7 @@ def export_company_pdf(
         ]
         for idx, f in enumerate(yr_flags, start=1):
             sev = f["severity"]
-            flg_rows.append([sev, Paragraph(f["category"], s_body), Paragraph(f"<b>{f['title']}</b>: {f['detail']}", s_body)])
+            flg_rows.append([sev, Paragraph(_xml_esc(f["category"]), s_body), Paragraph(f"<b>{_xml_esc(f['title'])}</b>: {_xml_esc(f['detail'])}", s_body)])
             if sev == "HIGH":
                 flg_style.extend([("BACKGROUND", (0, idx), (0, idx), colors.HexColor("#FEE2E2")), ("TEXTCOLOR", (0, idx), (0, idx), colors.HexColor("#991B1B")), ("FONTNAME", (0, idx), (0, idx), font_bold)])
             else:
@@ -826,13 +878,13 @@ def export_company_pdf(
     for lbl, v1, v2 in l2_items:
         p1 = f"{float(v1):,.1f} tỷ" if (v1 is not None and pd.notna(v1)) else "Chưa nạp"
         if isinstance(v2, str):
-            p2 = v2.strip() if v2.strip() else "Chưa nạp (Cần đối chiếu BCKT)"
+            p2 = _xml_esc(v2.strip()) if v2.strip() else "Chưa nạp (Cần đối chiếu BCKT)"
         else:
             p2 = f"{float(v2):,.1f} tỷ" if (v2 is not None and pd.notna(v2)) else "Chưa nạp"
-        l2_rows.append([Paragraph(lbl, s_body), Paragraph(f"{p1} &nbsp;|&nbsp; {p2}", s_body)])
-    analyst_note = str(target_row.get("analyst_note", "") or "").strip()
+        l2_rows.append([Paragraph(_xml_esc(lbl), s_body), Paragraph(f"{p1} &nbsp;|&nbsp; {p2}", s_body)])
+    analyst_note = _safe_str(target_row.get("analyst_note", ""))
     if analyst_note:
-        l2_rows.append([Paragraph("Ghi chú Analyst", s_body), Paragraph(analyst_note, s_body)])
+        l2_rows.append([Paragraph("Ghi chú Analyst", s_body), Paragraph(_xml_esc(analyst_note), s_body)])
 
     l2_tbl = Table(l2_rows, colWidths=[76 * mm, 106 * mm])
     l2_tbl.setStyle(

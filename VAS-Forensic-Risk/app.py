@@ -4,6 +4,7 @@ Chạy bằng lệnh: streamlit run app.py
 """
 from __future__ import annotations
 
+import html
 import io
 import os
 from pathlib import Path
@@ -105,11 +106,60 @@ def _df_to_notes_csv_text(df: pd.DataFrame) -> str:
 def _notes_from_csv_text(csv_text: str) -> pd.DataFrame:
     if not csv_text or not csv_text.strip():
         return pd.DataFrame(columns=LAYER2_CSV_COLUMNS)
-    df = pd.read_csv(io.StringIO(csv_text))
+    df = pd.read_csv(io.StringIO(csv_text.lstrip("\ufeff")))
     if not df.empty:
+        df = df.dropna(subset=["symbol", "year"])
         df["symbol"] = df["symbol"].astype(str).str.upper().str.strip()
-        df["year"] = pd.to_numeric(df["year"], errors="coerce").astype("Int64")
-    return df
+        df["year"] = pd.to_numeric(df["year"], errors="coerce")
+        df = df.dropna(subset=["year"])
+        df = df[~df["symbol"].isin(["", "NAN", "NONE"])]
+        df["year"] = df["year"].astype("Int64")
+    return df.reset_index(drop=True)
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _cached_export_bundle(
+    symbol: str,
+    sector: str,
+    selected_year: int,
+    notes_csv_payload: str,
+    _summary_df: pd.DataFrame,
+    _df_comp: pd.DataFrame,
+    _flags_comp: dict,
+    _df_vas_comp: pd.DataFrame,
+    _meta_comp: dict,
+    _sector_medians: dict,
+) -> tuple[bytes, bytes, bytes]:
+    """Cache bộ 3 file xuất (Excel + PDF 300 DPI + AI Audit Pack) theo key nhẹ, tránh hash/pickle DataFrame."""
+    notes_df = _notes_from_csv_text(notes_csv_payload)
+    excel_b = export_to_excel(
+        _summary_df,
+        _df_comp,
+        _flags_comp,
+        symbol,
+        _meta_comp,
+        df_vas_full=_df_vas_comp,
+        notes_df=notes_df,
+    )
+    pdf_b = export_company_pdf(
+        _df_comp,
+        _flags_comp,
+        symbol,
+        _meta_comp,
+        selected_year=selected_year,
+        sector_medians=_sector_medians,
+    )
+    md_b = export_ai_audit_pack_md(
+        _df_comp,
+        _flags_comp,
+        symbol,
+        _meta_comp,
+        selected_year=selected_year,
+        sector_medians=_sector_medians,
+        summary_df=_summary_df,
+        df_vas_full=_df_vas_comp,
+    )
+    return excel_b, pdf_b, md_b
 
 
 @st.cache_data(show_spinner="Đang tải và chấm điểm dữ liệu 12 doanh nghiệp chuẩn VAS...")
@@ -189,6 +239,7 @@ notes_csv_payload = _df_to_notes_csv_text(st.session_state["layer2_notes_df"])
 if st.sidebar.button("🔄 Cập nhật BCTC mới từ API", width="stretch"):
     load_all_evaluations.clear()
     load_single_company.clear()
+    _cached_export_bundle.clear()
     with st.spinner("Đang làm mới dữ liệu từ Vietcap IQ..."):
         summary_df, all_evals, all_flags, all_vas_full = load_all_evaluations(notes_csv_payload, force_refresh=True)
     st.sidebar.success("Đã cập nhật xong BCTC mới nhất!")
@@ -253,7 +304,7 @@ sector_filter = st.sidebar.radio(
     index=0,
 )
 
-# Nút xuất Excel & PDF
+# Nút xuất Excel & PDF (cache 10 phút + chặn crash khi tra mã rỗng)
 st.sidebar.divider()
 st.sidebar.subheader("📥 Xuất báo cáo Audit Trail")
 
@@ -263,56 +314,43 @@ sector_medians = (
     else {}
 )
 
-excel_bytes = export_to_excel(
-    summary_df,
-    df_comp,
-    flags_comp,
-    selected_symbol,
-    meta_comp,
-    df_vas_full=df_vas_comp,
-)
-st.sidebar.download_button(
-    label=f"📊 Tải Excel công thức sống ({selected_symbol})",
-    data=excel_bytes,
-    file_name=f"VAS_Forensic_{selected_symbol}.xlsx",
-    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    width="stretch",
-)
-
-pdf_bytes = export_company_pdf(
-    df_comp,
-    flags_comp,
-    selected_symbol,
-    meta_comp,
-    selected_year=selected_year,
-    sector_medians=sector_medians,
-)
-st.sidebar.download_button(
-    label=f"📄 Tải PDF Tear Sheet ({selected_symbol} - {selected_year})",
-    data=pdf_bytes,
-    file_name=f"VAS_Forensic_{selected_symbol}_{selected_year}.pdf",
-    mime="application/pdf",
-    width="stretch",
-)
-
-ai_pack_bytes = export_ai_audit_pack_md(
-    df_comp,
-    flags_comp,
-    selected_symbol,
-    meta_comp,
-    selected_year=selected_year,
-    sector_medians=sector_medians,
-    summary_df=summary_df,
-    df_vas_full=df_vas_comp,
-)
-st.sidebar.download_button(
-    label=f"🤖 Tải gói kiểm chứng cho AI ({selected_symbol} - {selected_year}.md)",
-    data=ai_pack_bytes,
-    file_name=f"AI_Audit_Pack_Forensic_{selected_symbol}_{selected_year}.md",
-    mime="text/markdown",
-    width="stretch",
-    help="Xuất file Markdown chứa toàn bộ số liệu BCTC Thông tư 200, khớp nối LCTT, phân rã 5 nhóm điểm, 8 biến Beneish M-Score, Red Flags & Layer 2 để gửi sang Claude/ChatGPT/Gemini kiểm chứng chéo.",
-)
+if df_comp.empty or selected_year is None:
+    st.sidebar.caption(f"Chưa có dữ liệu BCTC hợp lệ cho mã `{selected_symbol}` để xuất báo cáo.")
+else:
+    excel_bytes, pdf_bytes, ai_pack_bytes = _cached_export_bundle(
+        selected_symbol,
+        meta_comp["sector"],
+        int(selected_year),
+        notes_csv_payload,
+        summary_df,
+        df_comp,
+        flags_comp,
+        df_vas_comp,
+        meta_comp,
+        sector_medians,
+    )
+    st.sidebar.download_button(
+        label=f"📊 Tải Excel công thức sống ({selected_symbol})",
+        data=excel_bytes,
+        file_name=f"VAS_Forensic_{selected_symbol}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        width="stretch",
+    )
+    st.sidebar.download_button(
+        label=f"📄 Tải PDF Tear Sheet ({selected_symbol} - {selected_year})",
+        data=pdf_bytes,
+        file_name=f"VAS_Forensic_{selected_symbol}_{selected_year}.pdf",
+        mime="application/pdf",
+        width="stretch",
+    )
+    st.sidebar.download_button(
+        label=f"🤖 Tải gói kiểm chứng cho AI ({selected_symbol} - {selected_year}.md)",
+        data=ai_pack_bytes,
+        file_name=f"AI_Audit_Pack_Forensic_{selected_symbol}_{selected_year}.md",
+        mime="text/markdown",
+        width="stretch",
+        help="Xuất file Markdown chứa toàn bộ số liệu BCTC Thông tư 200, khớp nối LCTT, phân rã 5 nhóm điểm, 8 biến Beneish M-Score, Red Flags & Layer 2 để gửi sang Claude/ChatGPT/Gemini kiểm chứng chéo.",
+    )
 
 # ================= MAIN LAYOUT =================
 st.title("🛡️ VAS-Forensic-Risk — Thẩm định Rủi ro BCTC Doanh nghiệp")
@@ -324,55 +362,58 @@ tab_overview, tab_detail, tab_notes = st.tabs(
 
 # ================= TAB 1: TỔNG QUAN 12 MÃ =================
 with tab_overview:
-    df_view = summary_df.copy()
-    if sector_filter != "Tất cả":
-        df_view = df_view[df_view["Ngành"] == sector_filter].reset_index(drop=True)
+    if summary_df.empty or "Mức rủi ro" not in summary_df.columns:
+        st.warning("Chưa tải được dữ liệu tổng quan 12 doanh nghiệp. Vui lòng thử bấm 'Cập nhật BCTC mới từ API'.")
+    else:
+        df_view = summary_df.copy()
+        if sector_filter != "Tất cả":
+            df_view = df_view[df_view["Ngành"] == sector_filter].reset_index(drop=True)
 
-    n_safe = int((df_view["Mức rủi ro"] == "AN TOÀN").sum())
-    n_warn = int((df_view["Mức rủi ro"] == "CẢNH BÁO").sum())
-    n_high = int((df_view["Mức rủi ro"] == "RỦI RO CAO").sum())
-    avg_score = df_view["Điểm mới nhất"].mean() if not df_view.empty else 0.0
+        n_safe = int((df_view["Mức rủi ro"] == "AN TOÀN").sum())
+        n_warn = int((df_view["Mức rủi ro"] == "CẢNH BÁO").sum())
+        n_high = int((df_view["Mức rủi ro"] == "RỦI RO CAO").sum())
+        avg_score = df_view["Điểm mới nhất"].mean() if not df_view.empty else 0.0
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Điểm rủi ro TB (năm mới nhất)", f"{avg_score:.1f} / 100")
-    c2.metric("🟢 An toàn (< 35)", f"{n_safe} mã")
-    c3.metric("🟡 Cảnh báo (35 – 59.9)", f"{n_warn} mã")
-    c4.metric("🔴 Rủi ro cao (>= 60)", f"{n_high} mã")
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Điểm rủi ro TB (năm mới nhất)", f"{avg_score:.1f} / 100")
+        c2.metric("🟢 An toàn (< 35)", f"{n_safe} mã")
+        c3.metric("🟡 Cảnh báo (35 – 59.9)", f"{n_warn} mã")
+        c4.metric("🔴 Rủi ro cao (>= 60)", f"{n_high} mã")
 
-    st.subheader("Bản đồ nhiệt (Heatmap) Điểm rủi ro Forensic theo năm")
-    year_cols = [c for c in df_view.columns if c.isdigit()]
-    if year_cols and not df_view.empty:
-        heat_df = df_view.set_index("Mã CP")[year_cols]
-        fig_heat = px.imshow(
-            heat_df,
-            text_auto=".1f",
-            aspect="auto",
-            color_continuous_scale=[
-                (0.0, "#16A34A"),
-                (0.35, "#FEF08A"),
-                (0.60, "#F97316"),
-                (1.0, "#DC2626"),
-            ],
-            zmin=0,
-            zmax=100,
-            labels={"x": "Năm kiểm toán", "y": "Mã cổ phiếu", "color": "Điểm rủi ro"},
-        )
-        fig_heat.update_layout(height=420, margin=dict(l=20, r=20, t=20, b=20))
-        st.plotly_chart(fig_heat, width="stretch")
+        st.subheader("Bản đồ nhiệt (Heatmap) Điểm rủi ro Forensic theo năm")
+        year_cols = [c for c in df_view.columns if c.isdigit()]
+        if year_cols and not df_view.empty:
+            heat_df = df_view.set_index("Mã CP")[year_cols]
+            fig_heat = px.imshow(
+                heat_df,
+                text_auto=".1f",
+                aspect="auto",
+                color_continuous_scale=[
+                    (0.0, "#16A34A"),
+                    (0.35, "#FEF08A"),
+                    (0.60, "#F97316"),
+                    (1.0, "#DC2626"),
+                ],
+                zmin=0,
+                zmax=100,
+                labels={"x": "Năm kiểm toán", "y": "Mã cổ phiếu", "color": "Điểm rủi ro"},
+            )
+            fig_heat.update_layout(height=420, margin=dict(l=20, r=20, t=20, b=20))
+            st.plotly_chart(fig_heat, width="stretch")
 
-    st.subheader("Ma trận điểm rủi ro chi tiết")
+        st.subheader("Ma trận điểm rủi ro chi tiết")
 
-    def _color_level(val):
-        if val == "RỦI RO CAO":
-            return "background-color: #FEE2E2; color: #991B1B; font-weight: bold;"
-        if val == "CẢNH BÁO":
-            return "background-color: #FEF3C7; color: #92400E; font-weight: bold;"
-        if val == "AN TOÀN":
-            return "background-color: #DCFCE7; color: #166534; font-weight: bold;"
-        return ""
+        def _color_level(val):
+            if val == "RỦI RO CAO":
+                return "background-color: #FEE2E2; color: #991B1B; font-weight: bold;"
+            if val == "CẢNH BÁO":
+                return "background-color: #FEF3C7; color: #92400E; font-weight: bold;"
+            if val == "AN TOÀN":
+                return "background-color: #DCFCE7; color: #166534; font-weight: bold;"
+            return ""
 
-    styled_df = df_view.style.map(_color_level, subset=["Mức rủi ro"])
-    st.dataframe(styled_df, width="stretch", hide_index=True)
+        styled_df = df_view.style.map(_color_level, subset=["Mức rủi ro"])
+        st.dataframe(styled_df, width="stretch", hide_index=True)
 
 # ================= TAB 2: SOI CHI TIẾT DOANH NGHIỆP =================
 with tab_detail:
@@ -494,8 +535,8 @@ with tab_detail:
                 icon = "🔴" if f["severity"] == "HIGH" else "🟡"
                 st.markdown(
                     f'<div class="flag-card {cls}">'
-                    f"<b>{icon} [{f['severity']}] {f['category']} — {f['title']}</b><br/>"
-                    f"<span>{f['detail']}</span>"
+                    f"<b>{icon} [{html.escape(str(f['severity']))}] {html.escape(str(f['category']))} — {html.escape(str(f['title']))}</b><br/>"
+                    f"<span>{html.escape(str(f['detail']))}</span>"
                     f"</div>",
                     unsafe_allow_html=True,
                 )
@@ -621,7 +662,7 @@ with tab_notes:
             st.link_button(
                 f"🌐 Mở trang IR của {selected_symbol}",
                 url=ir_info["url"],
-                use_container_width=True,
+                width="stretch",
                 help=f"Mở trang Quan hệ cổ đông chính thức của {ir_info['name']} để tải hoặc copy link PDF BCTC kiểm toán.",
             )
         else:
@@ -756,7 +797,7 @@ with tab_notes:
         st.dataframe(
             styled_ev,
             column_config={"_warn": None},
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
         st.caption("Các dòng tô màu vàng có `confidence != HIGH` hoặc giá trị `null` — bạn nên đối chiếu lại trang PDF tương ứng trước khi bấm Lưu.")
@@ -824,27 +865,32 @@ with tab_notes:
         v_note = st.text_area("Ghi chú từ Thuyết minh BCTC", value=cur_note, height=90, placeholder="VD: BCKT kiểm toán ngày ..., thuyết minh số ...")
         submitted = st.form_submit_button(f"💾 Lưu vào Layer 2 ({selected_symbol} - {target_yr}) & Tính lại điểm", type="primary")
 
-    def _persist_layer2_df(updated_df: pd.DataFrame, commit_msg: str) -> None:
+    def _persist_layer2_df(updated_df: pd.DataFrame, commit_msg: str, target_key: tuple[str, int] | None = None) -> None:
         clean_df = updated_df.dropna(subset=["symbol", "year"]).copy()
         clean_df["symbol"] = clean_df["symbol"].astype(str).str.upper().str.strip()
-        clean_df["year"] = pd.to_numeric(clean_df["year"], errors="coerce").astype("Int64")
+        clean_df["year"] = pd.to_numeric(clean_df["year"], errors="coerce")
+        clean_df = clean_df.dropna(subset=["year"])
+        clean_df = clean_df[~clean_df["symbol"].isin(["", "NAN", "NONE"])]
+        clean_df["year"] = clean_df["year"].astype("Int64")
         clean_df = clean_df.drop_duplicates(subset=["symbol", "year"], keep="last").reset_index(drop=True)
 
         # 1. Cập nhật session_state để toàn bộ bảng điểm tính lại tức thì
         st.session_state["layer2_notes_df"] = clean_df
         csv_text = _df_to_notes_csv_text(clean_df)
         st.session_state["layer2_last_csv_bytes"] = csv_text.encode("utf-8-sig")
+        st.session_state["l2_table_rev"] = st.session_state.get("l2_table_rev", 0) + 1
 
         # 2. Lưu Local hoặc commit lên GitHub khi chạy Cloud
         if not is_cloud:
             clean_df[LAYER2_CSV_COLUMNS].to_csv(DEFAULT_NOTES_CSV, index=False, encoding="utf-8-sig")
-            st.session_state["layer2_save_msg"] = ("success", f"Đã lưu trực tiếp vào `{DEFAULT_NOTES_CSV.name}` trên máy và tính lại toàn bộ hệ thống!")
+            st.session_state["layer2_save_msg"] = (target_key, "success", f"Đã lưu trực tiếp vào `{DEFAULT_NOTES_CSV.name}` trên máy và tính lại toàn bộ hệ thống!")
         else:
             if gh_cfg:
                 ok, msg = commit_csv_to_github(csv_text, commit_msg, config=gh_cfg)
-                st.session_state["layer2_save_msg"] = ("success" if ok else "warning", msg)
+                st.session_state["layer2_save_msg"] = (target_key, "success" if ok else "warning", msg)
             else:
                 st.session_state["layer2_save_msg"] = (
+                    target_key,
                     "info",
                     "Đã cập nhật điểm tức thì trên phiên làm việc Cloud! "
                     "Chưa cấu hình `GITHUB_TOKEN` & `GITHUB_REPO` trong Secrets nên hãy dùng nút tải `layer2_notes.csv` bên dưới nếu muốn lưu lâu dài.",
@@ -852,6 +898,7 @@ with tab_notes:
 
         load_all_evaluations.clear()
         load_single_company.clear()
+        _cached_export_bundle.clear()
 
     if submitted:
         new_entry = {
@@ -868,13 +915,22 @@ with tab_notes:
         }
         updated_df = notes_df[~existing_mask].copy() if (not notes_df.empty and existing_mask.any()) else notes_df.copy()
         updated_df = pd.concat([updated_df, pd.DataFrame([new_entry])], ignore_index=True)
-        _persist_layer2_df(updated_df, f"Update Layer 2 notes for {selected_symbol} ({target_yr})")
+        # Xóa bản nháp AI sau khi đã lưu để không ghi đè ngược lên chỉnh sửa tay của user
+        st.session_state.pop(f"ai_extract_{selected_symbol}_{target_yr}", None)
+        rev_key = f"l2_form_rev_{selected_symbol}_{target_yr}"
+        st.session_state[rev_key] = st.session_state.get(rev_key, 0) + 1
+        _persist_layer2_df(
+            updated_df,
+            f"Update Layer 2 notes for {selected_symbol} ({target_yr})",
+            target_key=(selected_symbol, int(target_yr)),
+        )
         st.rerun()
 
-    # Hiển thị thông báo lưu gần nhất & nút tải CSV nếu chạy Cloud chưa cấu hình GitHub
+    # Hiển thị thông báo lưu gần nhất (chỉ hiện đúng mã/năm hoặc thao tác bảng tổng)
     if "layer2_save_msg" in st.session_state:
-        lvl, msg = st.session_state["layer2_save_msg"]
-        getattr(st, lvl)(msg)
+        msg_target, lvl, msg = st.session_state["layer2_save_msg"]
+        if msg_target is None or msg_target == (selected_symbol, int(target_yr)):
+            getattr(st, lvl)(msg)
     if is_cloud and not gh_cfg:
         dl_bytes = st.session_state.get(
             "layer2_last_csv_bytes",
@@ -891,6 +947,7 @@ with tab_notes:
     with st.expander("📋 Xem & chỉnh sửa toàn bộ bảng data/layer2_notes.csv (tất cả doanh nghiệp)", expanded=False):
         edited_notes = st.data_editor(
             notes_df,
+            key=f"l2_editor_r{st.session_state.get('l2_table_rev', 0)}",
             num_rows="dynamic",
             width="stretch",
             column_config={
@@ -904,11 +961,11 @@ with tab_notes:
                 "verified_bcc_profit_bn": st.column_config.NumberColumn("LN BCC xác minh (Tỷ)", format="%.2f"),
                 "audit_qualification": st.column_config.SelectboxColumn(
                     "Ý kiến kiểm toán",
-                    options=[v for v in AUDIT_QUALIFICATION_VALUES if v],
+                    options=list(AUDIT_QUALIFICATION_VALUES),
                 ),
                 "analyst_note": st.column_config.TextColumn("Ghi chú analyst"),
             },
         )
         if st.button("💾 Lưu toàn bộ bảng & Tính lại điểm"):
-            _persist_layer2_df(edited_notes, "Bulk update Layer 2 notes table")
+            _persist_layer2_df(edited_notes, "Bulk update Layer 2 notes table", target_key=None)
             st.rerun()

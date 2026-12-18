@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-10 09:37:43",
+  "generated_at": "2026-12-19 00:56:44",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "CTD",
   "company_name": "Coteccons",
@@ -32,7 +32,7 @@
     "unit": "Tỷ VND",
     "revenue_bn": 30699.0488,
     "gross_profit_bn": 1105.3612,
-    "core_ebit_bn": 721.969,
+    "core_ebit_bn": 721.97,
     "ebitda_est_bn": 832.56,
     "net_income_bn": 781.3466,
     "cfo_bn": -830.9023,

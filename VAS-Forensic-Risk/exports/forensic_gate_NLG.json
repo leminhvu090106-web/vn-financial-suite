@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-10 09:37:43",
+  "generated_at": "2026-12-19 00:56:44",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "NLG",
   "company_name": "Đầu tư Nam Long",
@@ -32,7 +32,7 @@
     "unit": "Tỷ VND",
     "revenue_bn": 5645.0866,
     "gross_profit_bn": 2357.2801,
-    "core_ebit_bn": 1064.8751,
+    "core_ebit_bn": 1064.88,
     "ebitda_est_bn": 1116.53,
     "net_income_bn": 946.3089,
     "cfo_bn": -872.6404,

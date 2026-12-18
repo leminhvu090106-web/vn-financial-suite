@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-10 09:37:43",
+  "generated_at": "2026-12-19 00:56:44",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "KDH",
   "company_name": "Nhà Khang Điền",
@@ -32,7 +32,7 @@
     "unit": "Tỷ VND",
     "revenue_bn": 4651.1051,
     "gross_profit_bn": 2753.5377,
-    "core_ebit_bn": 2160.0276,
+    "core_ebit_bn": 2160.03,
     "ebitda_est_bn": 2173.29,
     "net_income_bn": 1626.6384,
     "cfo_bn": -2024.2122,

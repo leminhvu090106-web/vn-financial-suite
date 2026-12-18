@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-10 09:37:43",
+  "generated_at": "2026-12-19 00:56:44",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "VHM",
   "company_name": "Vinhomes",
@@ -34,7 +34,7 @@
     "unit": "Tỷ VND",
     "revenue_bn": 153270.923,
     "gross_profit_bn": 46342.571,
-    "core_ebit_bn": 38254.929,
+    "core_ebit_bn": 38254.93,
     "ebitda_est_bn": 40553.07,
     "net_income_bn": 43334.776,
     "cfo_bn": 41189.141,

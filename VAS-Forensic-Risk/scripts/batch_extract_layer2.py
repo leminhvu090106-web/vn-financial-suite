@@ -49,13 +49,57 @@ def parse_pdf_filename(pdf_path: Path) -> tuple[str, int] | None:
     return m.group(1).upper(), int(m.group(2))
 
 
+def _clean_symbol_year_df(df: pd.DataFrame) -> pd.DataFrame:
+    """Lọc sạch dòng rỗng / rác ('NAN', 'NONE') TRƯỚC khi ép chuỗi để không tạo mã giả."""
+    if df is None or df.empty:
+        return pd.DataFrame(columns=df.columns if df is not None else LAYER2_CSV_COLUMNS)
+    out = df.copy()
+    out = out.dropna(subset=["symbol", "year"])
+    out["symbol"] = out["symbol"].astype(str).str.upper().str.strip()
+    out["year"] = pd.to_numeric(out["year"], errors="coerce")
+    out = out.dropna(subset=["year"])
+    out = out[~out["symbol"].isin(["", "NAN", "NONE", "NULL"])]
+    out["year"] = out["year"].astype("Int64")
+    return out.reset_index(drop=True)
+
+
+def _safe_parse_num(val) -> float | None:
+    if val is None or pd.isna(val):
+        return None
+    if isinstance(val, str):
+        cleaned = val.strip().replace(",", "")
+        if not cleaned or cleaned.upper() in ("N/A", "NA", "NONE", "NULL", "-"):
+            return None
+        val = cleaned
+    num = pd.to_numeric(val, errors="coerce")
+    return None if pd.isna(num) else float(num)
+
+
+def _save_staging_checkpoint(existing_staging: pd.DataFrame, new_rows: list[dict], staging_path: Path) -> pd.DataFrame:
+    new_df = pd.DataFrame(new_rows)
+    if not existing_staging.empty:
+        base_df = _clean_symbol_year_df(existing_staging)
+        new_keys = set(zip(new_df["symbol"], new_df["year"]))
+        keep_mask = [
+            (str(r["symbol"]).upper().strip(), int(r["year"])) not in new_keys
+            for _, r in base_df.iterrows()
+        ]
+        combined = pd.concat([base_df[keep_mask], new_df], ignore_index=True)
+    else:
+        combined = new_df
+    combined = combined.sort_values(["symbol", "year"]).reset_index(drop=True)
+    staging_path.parent.mkdir(parents=True, exist_ok=True)
+    combined.to_csv(staging_path, index=False, encoding="utf-8-sig")
+    return combined
+
+
 def run_batch_extract(
     pdf_dir: Path = PDF_INPUT_DIR,
     staging_path: Path = STAGING_CSV_PATH,
     model_name: str = DEFAULT_GEMINI_MODEL,
     filter_symbols: set[str] | None = None,
 ) -> pd.DataFrame:
-    """Quét toàn bộ file PDF hợp lệ trong pdf_dir và ghi kết quả đối chiếu ra staging CSV."""
+    """Quét toàn bộ file PDF hợp lệ trong pdf_dir và lưu checkpoint staging CSV sau mỗi file."""
     pdf_dir.mkdir(parents=True, exist_ok=True)
     pdf_files = sorted(pdf_dir.glob("*.pdf"))
     if not pdf_files:
@@ -64,7 +108,7 @@ def run_batch_extract(
         return pd.DataFrame()
 
     existing_staging = pd.read_csv(staging_path, encoding="utf-8-sig") if staging_path.exists() else pd.DataFrame()
-    new_rows: list[dict] = []
+    processed_count = 0
 
     for pdf_path in pdf_files:
         parsed = parse_pdf_filename(pdf_path)
@@ -86,34 +130,20 @@ def run_batch_extract(
                 status_callback=lambda msg: print(f"  -> {msg}"),
             )
             row = extraction_to_staging_row(result, symbol=symbol, year=year, source_file=pdf_path.name)
-            new_rows.append(row)
-            print(f"  [OK] Hoàn tất {symbol} ({year}) | Audit: '{result.audit_qualification or 'Trống'}'")
+            # Lưu checkpoint ngay sau mỗi file thành công để không mất kết quả nếu file sau gặp lỗi
+            existing_staging = _save_staging_checkpoint(existing_staging, [row], staging_path)
+            processed_count += 1
+            print(f"  [OK] Hoàn tất & đã checkpoint {symbol} ({year}) | Audit: '{result.audit_qualification or 'Trống'}'")
         except Exception as exc:
             print(f"  [ERROR] Lỗi khi trích xuất {pdf_path.name}: {exc}")
 
-    if not new_rows:
+    if processed_count == 0:
         print("\n[INFO] Không có bản ghi mới nào được trích xuất.")
         return existing_staging
 
-    new_df = pd.DataFrame(new_rows)
-    if not existing_staging.empty:
-        existing_staging["symbol"] = existing_staging["symbol"].astype(str).str.upper().str.strip()
-        existing_staging["year"] = pd.to_numeric(existing_staging["year"], errors="coerce").astype("Int64")
-        new_keys = set(zip(new_df["symbol"], new_df["year"]))
-        keep_mask = [
-            (str(r["symbol"]).upper().strip(), int(r["year"])) not in new_keys
-            for _, r in existing_staging.iterrows()
-        ]
-        combined = pd.concat([existing_staging[keep_mask], new_df], ignore_index=True)
-    else:
-        combined = new_df
-
-    combined = combined.sort_values(["symbol", "year"]).reset_index(drop=True)
-    staging_path.parent.mkdir(parents=True, exist_ok=True)
-    combined.to_csv(staging_path, index=False, encoding="utf-8-sig")
-    print(f"\n[DONE] Đã lưu {len(new_rows)} bản ghi mới vào: {staging_path}")
+    print(f"\n[DONE] Đã lưu {processed_count} bản ghi mới vào: {staging_path}")
     print("       Hãy mở file staging kiểm tra các cột __confidence, __note_ref, __page, __evidence trước khi chạy --merge-only.")
-    return combined
+    return existing_staging
 
 
 def merge_staging_to_notes(
@@ -137,10 +167,12 @@ def merge_staging_to_notes(
         print("[INFO] File staging đang trống, không có gì để merge.")
         return notes_df
 
-    for df in (notes_df, staging_df):
-        if not df.empty:
-            df["symbol"] = df["symbol"].astype(str).str.upper().str.strip()
-            df["year"] = pd.to_numeric(df["year"], errors="coerce").astype("Int64")
+    notes_df = _clean_symbol_year_df(notes_df)
+    staging_df = _clean_symbol_year_df(staging_df)
+
+    if staging_df.empty:
+        print("[INFO] File staging không có dòng hợp lệ nào để merge.")
+        return notes_df
 
     for col in LAYER2_CSV_COLUMNS:
         if col not in notes_df.columns:
@@ -151,8 +183,6 @@ def merge_staging_to_notes(
 
     # Nạp toàn bộ dữ liệu cũ vào dict trước để bảo toàn
     for _, r in notes_df.iterrows():
-        if pd.isna(r["symbol"]) or pd.isna(r["year"]):
-            continue
         key = (str(r["symbol"]).upper().strip(), int(r["year"]))
         merged_rows[key] = {col: r.get(col) for col in LAYER2_CSV_COLUMNS}
 
@@ -160,32 +190,28 @@ def merge_staging_to_notes(
     added_count = 0
 
     for _, s in staging_df.iterrows():
-        if pd.isna(s["symbol"]) or pd.isna(s["year"]):
-            continue
         key = (str(s["symbol"]).upper().strip(), int(s["year"]))
 
         if key not in merged_rows:
             entry = {"symbol": key[0], "year": key[1]}
             for col in numeric_cols:
-                entry[col] = s.get(col) if pd.notna(s.get(col)) else pd.NA
+                parsed_num = _safe_parse_num(s.get(col))
+                entry[col] = parsed_num if parsed_num is not None else pd.NA
             entry["audit_qualification"] = str(s.get("audit_qualification")).strip() if pd.notna(s.get("audit_qualification")) else ""
             entry["analyst_note"] = str(s.get("analyst_note")).strip() if pd.notna(s.get("analyst_note")) else ""
             merged_rows[key] = entry
             added_count += 1
         else:
             cur = merged_rows[key]
-            # Cập nhật 6 cột số khi staging có giá trị hợp lệ (không ghi đè NaN lên giá trị cũ)
             for col in numeric_cols:
-                val = s.get(col)
-                if pd.notna(val):
-                    cur[col] = float(val)
+                parsed_num = _safe_parse_num(s.get(col))
+                if parsed_num is not None:
+                    cur[col] = parsed_num
 
-            # Cập nhật audit_qualification nếu staging không rỗng
             new_audit = str(s.get("audit_qualification")).strip() if pd.notna(s.get("audit_qualification")) else ""
             if new_audit:
                 cur["audit_qualification"] = new_audit
 
-            # BẢO TOÀN analyst_note cũ trừ khi bật --overwrite-notes
             old_note = str(cur.get("analyst_note")).strip() if pd.notna(cur.get("analyst_note")) else ""
             new_note = str(s.get("analyst_note")).strip() if pd.notna(s.get("analyst_note")) else ""
             if new_note and (overwrite_notes or not old_note):
@@ -194,9 +220,12 @@ def merge_staging_to_notes(
             merged_rows[key] = cur
             updated_count += 1
 
-    out_df = pd.DataFrame(list(merged_rows.values()))[LAYER2_CSV_COLUMNS]
-    out_df["year"] = pd.to_numeric(out_df["year"], errors="coerce").astype("Int64")
-    out_df = out_df.sort_values(["symbol", "year"]).reset_index(drop=True)
+    if not merged_rows:
+        out_df = pd.DataFrame(columns=LAYER2_CSV_COLUMNS)
+    else:
+        out_df = pd.DataFrame(list(merged_rows.values()))[LAYER2_CSV_COLUMNS]
+        out_df["year"] = pd.to_numeric(out_df["year"], errors="coerce").astype("Int64")
+        out_df = out_df.sort_values(["symbol", "year"]).reset_index(drop=True)
     out_df.to_csv(notes_path, index=False, encoding="utf-8-sig")
 
     print(
