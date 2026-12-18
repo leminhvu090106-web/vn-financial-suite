@@ -17,8 +17,13 @@ import requests
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
-# Model mặc định (có thể đổi bằng biến môi trường GEMINI_MODEL hoặc sửa trực tiếp tại đây)
+# Model mặc định (có thể đổi bằng biến môi trường GEMINI_MODEL hoặc chọn trực tiếp trên giao diện web)
 DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+FALLBACK_GEMINI_MODELS = [
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-2.5-flash-lite",
+]
 
 # Danh sách giá trị chuẩn khớp 100% với app.py và src/forensic_engine.py
 AUDIT_QUALIFICATION_VALUES = (
@@ -238,6 +243,43 @@ def get_gemini_api_key(explicit_key: str | None = None) -> str | None:
     load_dotenv(_base_dir() / ".env", override=False)
     env_val = os.getenv("GEMINI_API_KEY", "").strip()
     return env_val or None
+
+
+def list_available_gemini_models(api_key: str | None = None) -> list[str]:
+    """Tự động lấy danh sách model Gemini hỗ trợ generateContent khả dụng trên API Key hiện tại."""
+    key = get_gemini_api_key(api_key)
+    if not key:
+        return list(FALLBACK_GEMINI_MODELS)
+    try:
+        from google import genai
+
+        client = genai.Client(api_key=key)
+        found: list[str] = []
+        for m in client.models.list():
+            name = str(getattr(m, "name", "") or "").replace("models/", "").strip()
+            actions = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
+            if not name.startswith("gemini-"):
+                continue
+            # Loại bỏ các model chuyên biệt (embedding, imagen, audio-only, tts, robotics...)
+            low = name.lower()
+            if any(skip in low for skip in ("embedding", "imagen", "tts", "audio", "live", "veo", "aqa", "robotics", "computer-use")):
+                continue
+            if actions and not any("generatecontent" in str(a).lower() for a in actions):
+                continue
+            if name not in found:
+                found.append(name)
+
+        if not found:
+            return list(FALLBACK_GEMINI_MODELS)
+
+        # Sắp xếp ưu tiên các model mới nhất (phiên bản cao lên trước), giữ default ở đầu nếu có
+        found.sort(reverse=True)
+        if DEFAULT_GEMINI_MODEL in found:
+            found.remove(DEFAULT_GEMINI_MODEL)
+            found.insert(0, DEFAULT_GEMINI_MODEL)
+        return found
+    except Exception:
+        return list(FALLBACK_GEMINI_MODELS)
 
 
 def is_valid_pdf_bytes(data: bytes) -> bool:

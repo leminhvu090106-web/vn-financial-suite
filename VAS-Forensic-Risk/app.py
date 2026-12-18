@@ -26,6 +26,7 @@ from services.layer2_extractor import (
     extract_layer2_from_pdf,
     get_gemini_api_key,
     get_github_sync_config,
+    list_available_gemini_models,
 )
 
 from src.config import (
@@ -79,6 +80,13 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _cached_gemini_models(has_key: bool) -> list[str]:
+    if not has_key:
+        return [DEFAULT_GEMINI_MODEL]
+    return list_available_gemini_models()
 
 
 def _is_streamlit_cloud() -> bool:
@@ -619,13 +627,26 @@ with tab_notes:
         else:
             st.caption("Mã ngoài 12 doanh nghiệp mẫu — vui lòng tải PDF BCTC từ trang IR của doanh nghiệp.")
 
-    with st.expander("🤖 AI Trích xuất tự động từ PDF Thuyết minh BCTC (Gemini 2.5 Flash)", expanded=True):
+    with st.expander("🤖 AI Trích xuất tự động từ PDF Thuyết minh BCTC (Gemini)", expanded=True):
         api_ready = bool(get_gemini_api_key())
         if not api_ready:
             st.warning(
                 "Chưa phát hiện `GEMINI_API_KEY`. Hãy thêm `GEMINI_API_KEY` vào **Streamlit Secrets** (trên Cloud) "
                 "hoặc file `.env` (ở Local) để sử dụng tính năng AI đọc PDF tự động."
             )
+
+        avail_models = _cached_gemini_models(api_ready)
+        m_col1, m_col2 = st.columns([2, 1])
+        with m_col1:
+            selected_gemini_model = st.selectbox(
+                "Chọn Model Gemini (tự tải danh sách mới nhất từ API Key của bạn)",
+                options=avail_models,
+                index=0,
+                key="l2_selected_gemini_model",
+                help="Các model mới nhất đang khả dụng trên tài khoản Google AI Studio của bạn được xếp ở đầu danh sách. Gói miễn phí ổn định nhất với dòng Flash.",
+            )
+        with m_col2:
+            st.caption("Mẹo: Dùng dòng **Flash** cho tốc độ nhanh & hạn mức miễn phí cao; chuyển sang dòng **Pro** (hoặc bản mới nhất) với BCTC phức tạp.")
 
         in_col1, in_col2 = st.columns(2)
         with in_col1:
@@ -671,7 +692,7 @@ with tab_notes:
                             pdf_source=pdf_bytes,
                             symbol=selected_symbol,
                             year=int(target_yr),
-                            model_name=DEFAULT_GEMINI_MODEL,
+                            model_name=selected_gemini_model,
                             status_callback=lambda m: status_box.write(f"⏳ {m}"),
                         )
                         st.session_state[f"ai_extract_{selected_symbol}_{target_yr}"] = ai_res
