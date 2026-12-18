@@ -64,7 +64,7 @@ AuditQualificationEnum = Literal[
     "Ngoại trừ",
     "Trái ngược",
     "Từ chối",
-    "",
+    "Chưa xác định",
 ]
 
 # Danh bạ trang Quan hệ cổ đông (IR) chính thức của 12 doanh nghiệp mẫu
@@ -136,10 +136,10 @@ class Layer2ExtractionResult(BaseModel):
     verified_bcc_profit_bn: MetricExtraction
 
     audit_qualification: AuditQualificationEnum = Field(
-        default="",
+        default="Chưa xác định",
         description=(
             "Chọn ĐÚNG 1 trong các giá trị: 'Chấp nhận toàn phần', "
-            "'Nhấn mạnh - Hoạt động liên tục', 'Ngoại trừ', 'Trái ngược', 'Từ chối', hoặc ''."
+            "'Nhấn mạnh - Hoạt động liên tục', 'Ngoại trừ', 'Trái ngược', 'Từ chối', hoặc 'Chưa xác định'."
         ),
     )
     audit_note_ref: Optional[str] = Field(
@@ -209,7 +209,7 @@ QUY TẮC KẾ TOÁN VAS CHI TIẾT CHO TỪNG CHỈ TIÊU:
    - TUYỆT ĐỐI KHÔNG lấy doanh thu BCC đã hạch toán trong Doanh thu thuần (Mã 10) để tránh cộng kép vào Core EBIT; KHÔNG gộp lãi tiền gửi ngân hàng hay lãi thanh lý/chuyển nhượng công ty con (one-off). Nếu BCC bị lỗ hoặc không phát sinh -> ghi `0.0`.
 
 7. `audit_qualification` (Ý kiến kiểm toán):
-   - BẮT BUỘC chọn ĐÚNG 1 trong 5 giá trị chuỗi sau (hoặc `""` nếu không có trang Báo cáo kiểm toán):
+   - BẮT BUỘC chọn ĐÚNG 1 trong 6 giá trị chuỗi sau (chọn `"Chưa xác định"` nếu PDF không có trang Báo cáo kiểm toán):
      + `"Chấp nhận toàn phần"` (nếu kiểm toán chấp nhận toàn phần và KHÔNG nhấn mạnh vấn đề hoạt động liên tục — kể cả khi có đoạn nhấn mạnh thông thường như hồi tố, kiện tụng, chưa quyết toán thuế thì vẫn chọn giá trị này và ghi chi tiết vào `analyst_note`)
      + `"Nhấn mạnh - Hoạt động liên tục"` (CHỈ chọn khi kiểm toán có đoạn nhấn mạnh nghi ngờ đáng kể về khả năng hoạt động liên tục / going concern)
      + `"Ngoại trừ"` (ý kiến kiểm toán ngoại trừ)
@@ -429,8 +429,8 @@ def _post_process_result(result: Layer2ExtractionResult) -> Layer2ExtractionResu
     if result.stalled_inventory_bn.confidence == "HIGH":
         result.stalled_inventory_bn.confidence = "MEDIUM"
 
-    # Đảm bảo audit_qualification nằm trong tập Enum chuẩn
-    if result.audit_qualification not in AUDIT_QUALIFICATION_VALUES:
+    # Đảm bảo audit_qualification nằm trong tập giá trị chuẩn của app.py (quy đổi 'Chưa xác định' -> '')
+    if result.audit_qualification == "Chưa xác định" or result.audit_qualification not in AUDIT_QUALIFICATION_VALUES:
         result.audit_qualification = ""
 
     return result
