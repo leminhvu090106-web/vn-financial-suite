@@ -1,0 +1,13 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.env
+.DS_Store
+Thumbs.db
+*.tmp
+~$*.docx
+~$*.xlsx
+data/bctc_pdf/
+*.pdf

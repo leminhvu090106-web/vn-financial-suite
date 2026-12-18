@@ -9,3 +9,6 @@ Thumbs.db
 *.tmp
 ~$*.docx
 ~$*.xlsx
+data/bctc_pdf/
+**/data/bctc_pdf/
+*.pdf

@@ -4,10 +4,29 @@ Chạy bằng lệnh: streamlit run app.py
 """
 from __future__ import annotations
 
+import io
+import os
+from pathlib import Path
+
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+
+from services.layer2_extractor import (
+    AUDIT_QUALIFICATION_VALUES,
+    DEFAULT_GEMINI_MODEL,
+    IR_LINKS,
+    LAYER2_CSV_COLUMNS,
+    NUMERIC_FIELD_SPECS,
+    Layer2ExtractionResult,
+    PdfDownloadError,
+    commit_csv_to_github,
+    download_pdf_from_url,
+    extract_layer2_from_pdf,
+    get_gemini_api_key,
+    get_github_sync_config,
+)
 
 from src.config import (
     BENEISH_THRESHOLD,
@@ -62,9 +81,32 @@ st.markdown(
 )
 
 
+def _is_streamlit_cloud() -> bool:
+    return Path("/mount/src").exists() or bool(os.getenv("STREAMLIT_SHARING_MODE"))
+
+
+def _df_to_notes_csv_text(df: pd.DataFrame) -> str:
+    out = df.copy()
+    for col in LAYER2_CSV_COLUMNS:
+        if col not in out.columns:
+            out[col] = pd.NA if col.endswith("_bn") else ""
+    out = out[LAYER2_CSV_COLUMNS]
+    return out.to_csv(index=False)
+
+
+def _notes_from_csv_text(csv_text: str) -> pd.DataFrame:
+    if not csv_text or not csv_text.strip():
+        return pd.DataFrame(columns=LAYER2_CSV_COLUMNS)
+    df = pd.read_csv(io.StringIO(csv_text))
+    if not df.empty:
+        df["symbol"] = df["symbol"].astype(str).str.upper().str.strip()
+        df["year"] = pd.to_numeric(df["year"], errors="coerce").astype("Int64")
+    return df
+
+
 @st.cache_data(show_spinner="Đang tải và chấm điểm dữ liệu 12 doanh nghiệp chuẩn VAS...")
-def load_all_evaluations(notes_mtime: float, force_refresh: bool = False):
-    notes_df = load_notes_override()
+def load_all_evaluations(notes_csv_payload: str, force_refresh: bool = False):
+    notes_df = _notes_from_csv_text(notes_csv_payload)
     all_vas_full: dict[str, pd.DataFrame] = {}
     all_evals: dict[str, pd.DataFrame] = {}
     all_flags: dict[str, dict[int, list[dict[str, str]]]] = {}
@@ -99,8 +141,8 @@ def load_all_evaluations(notes_mtime: float, force_refresh: bool = False):
 
 
 @st.cache_data(show_spinner="Đang tải & chấm điểm BCTC mã tra cứu từ Vietcap IQ...")
-def load_single_company(symbol: str, sector: str, notes_mtime: float, force_refresh: bool = False):
-    notes_df = load_notes_override()
+def load_single_company(symbol: str, sector: str, notes_csv_payload: str, force_refresh: bool = False):
+    notes_df = _notes_from_csv_text(notes_csv_payload)
     raw = fetch_company_financials(symbol, force_refresh=force_refresh)
     df_vas = map_vas_annual(raw, notes_df=notes_df)
     if df_vas.empty:
@@ -131,16 +173,19 @@ def _fmt_ratio(val, suffix="x", pct=False) -> str:
 st.sidebar.title("🛡️ VAS-Forensic-Risk")
 st.sidebar.caption("Hệ thống cảnh báo rủi ro BCTC chuẩn Thông tư 200")
 
-notes_mtime = DEFAULT_NOTES_CSV.stat().st_mtime if DEFAULT_NOTES_CSV.exists() else 0.0
+# Khởi tạo Layer 2 trong session_state để mọi thay đổi tính lại tức thì cả trên Local lẫn Cloud
+if "layer2_notes_df" not in st.session_state:
+    st.session_state["layer2_notes_df"] = load_notes_override()
+notes_csv_payload = _df_to_notes_csv_text(st.session_state["layer2_notes_df"])
 
 if st.sidebar.button("🔄 Cập nhật BCTC mới từ API", width="stretch"):
     load_all_evaluations.clear()
     load_single_company.clear()
     with st.spinner("Đang làm mới dữ liệu từ Vietcap IQ..."):
-        summary_df, all_evals, all_flags, all_vas_full = load_all_evaluations(notes_mtime, force_refresh=True)
+        summary_df, all_evals, all_flags, all_vas_full = load_all_evaluations(notes_csv_payload, force_refresh=True)
     st.sidebar.success("Đã cập nhật xong BCTC mới nhất!")
 else:
-    summary_df, all_evals, all_flags, all_vas_full = load_all_evaluations(notes_mtime, force_refresh=False)
+    summary_df, all_evals, all_flags, all_vas_full = load_all_evaluations(notes_csv_payload, force_refresh=False)
 
 st.sidebar.divider()
 lookup_mode = st.sidebar.radio(
@@ -180,7 +225,7 @@ else:
         df_vas_comp = all_vas_full[selected_symbol]
         meta_comp = UNIVERSE[selected_symbol]
     else:
-        df_comp, flags_comp, df_vas_comp = load_single_company(selected_symbol, custom_sector, notes_mtime, force_refresh=False)
+        df_comp, flags_comp, df_vas_comp = load_single_company(selected_symbol, custom_sector, notes_csv_payload, force_refresh=False)
         meta_comp = {
             "name": UNIVERSE[selected_symbol]["name"] if selected_symbol in UNIVERSE else f"Doanh nghiệp {selected_symbol}",
             "sector": custom_sector,
@@ -548,20 +593,166 @@ with tab_detail:
 
 # ================= TAB 3: THUYẾT MINH BỔ SUNG (LAYER 2) =================
 with tab_notes:
-    notes_df = load_notes_override()
+    notes_df = st.session_state["layer2_notes_df"].copy()
     target_yr = selected_year if selected_year is not None else 2025
+    is_cloud = _is_streamlit_cloud()
+    gh_cfg = get_github_sync_config()
 
-    st.subheader(f"📝 Nhập Thuyết minh bổ sung (Layer 2) — {selected_symbol} (Năm {target_yr})")
-    st.info(
-        f"Đang mở khung nhập riêng cho **{selected_symbol} — Năm {target_yr}** (theo mã & năm bạn chọn ở thanh bên trái). "
-        "Dữ liệu lưu tại `data/layer2_notes.csv` và tự động đồng bộ sang Mục 6 PDF & sheet `Layer2_ThuyetMinh` trên Excel."
+    st.subheader(f"📝 Thuyết minh bổ sung (Layer 2) — {selected_symbol} (Năm {target_yr})")
+
+    # --- KHỐI 1: DANH BẠ IR CHÍNH THỨC & TRÍCH XUẤT AI TỪ PDF ---
+    ir_col1, ir_col2 = st.columns([2, 1])
+    with ir_col1:
+        st.info(
+            f"Đang mở khung Layer 2 cho **{selected_symbol} — Năm {target_yr}**. "
+            "Bạn có thể tải file PDF BCTC kiểm toán hoặc dán link PDF trực tiếp để AI tự bóc 8 chỉ tiêu chuẩn VAS và điền sẵn vào form đối chiếu."
+        )
+    with ir_col2:
+        ir_info = IR_LINKS.get(selected_symbol)
+        if ir_info:
+            st.link_button(
+                f"🌐 Mở trang IR của {selected_symbol}",
+                url=ir_info["url"],
+                use_container_width=True,
+                help=f"Mở trang Quan hệ cổ đông chính thức của {ir_info['name']} để tải hoặc copy link PDF BCTC kiểm toán.",
+            )
+        else:
+            st.caption("Mã ngoài 12 doanh nghiệp mẫu — vui lòng tải PDF BCTC từ trang IR của doanh nghiệp.")
+
+    with st.expander("🤖 AI Trích xuất tự động từ PDF Thuyết minh BCTC (Gemini 2.5 Flash)", expanded=True):
+        api_ready = bool(get_gemini_api_key())
+        if not api_ready:
+            st.warning(
+                "Chưa phát hiện `GEMINI_API_KEY`. Hãy thêm `GEMINI_API_KEY` vào **Streamlit Secrets** (trên Cloud) "
+                "hoặc file `.env` (ở Local) để sử dụng tính năng AI đọc PDF tự động."
+            )
+
+        in_col1, in_col2 = st.columns(2)
+        with in_col1:
+            uploaded_pdf = st.file_uploader(
+                "Nguồn A: Upload file PDF BCTC Kiểm toán",
+                type=["pdf"],
+                key=f"l2_pdf_upload_{selected_symbol}_{target_yr}",
+                help="Khuyên dùng khi trang IR chặn tải trực tiếp hoặc BCTC nén trong file .zip.",
+            )
+        with in_col2:
+            direct_pdf_url = st.text_input(
+                "Nguồn B: Dán link file PDF trực tiếp (Direct PDF URL)",
+                key=f"l2_pdf_url_{selected_symbol}_{target_yr}",
+                placeholder="https://.../BCTC_Hop_Nhat_Kiem_Toan_2025.pdf",
+                help="Hệ thống tải trực tiếp (timeout 30s) và kiểm tra đúng định dạng %PDF trước khi gửi Gemini.",
+            )
+
+        extract_clicked = st.button(
+            f"🚀 AI Đọc PDF & Điền sẵn Layer 2 cho {selected_symbol} ({target_yr})",
+            type="secondary",
+            disabled=not api_ready,
+            key=f"btn_ai_extract_{selected_symbol}_{target_yr}",
+        )
+
+        if extract_clicked:
+            if uploaded_pdf is None and not (direct_pdf_url or "").strip():
+                st.warning("Vui lòng chọn file PDF ở Nguồn A hoặc dán link PDF trực tiếp ở Nguồn B.")
+            else:
+                with st.status(
+                    f"Đang trích xuất Thuyết minh BCTC cho {selected_symbol} ({target_yr})...",
+                    expanded=True,
+                ) as status_box:
+                    try:
+                        if uploaded_pdf is not None:
+                            status_box.write(f"📄 Đọc file PDF tải lên: `{uploaded_pdf.name}`...")
+                            pdf_bytes = uploaded_pdf.getvalue()
+                        else:
+                            status_box.write("🌐 Đang tải file PDF từ đường link trực tiếp...")
+                            pdf_bytes = download_pdf_from_url(direct_pdf_url, timeout=30)
+                            status_box.write(f"✅ Đã tải xong file PDF hợp lệ ({len(pdf_bytes) / (1024*1024):.1f} MB).")
+
+                        ai_res = extract_layer2_from_pdf(
+                            pdf_source=pdf_bytes,
+                            symbol=selected_symbol,
+                            year=int(target_yr),
+                            model_name=DEFAULT_GEMINI_MODEL,
+                            status_callback=lambda m: status_box.write(f"⏳ {m}"),
+                        )
+                        st.session_state[f"ai_extract_{selected_symbol}_{target_yr}"] = ai_res
+                        rev_key = f"l2_form_rev_{selected_symbol}_{target_yr}"
+                        st.session_state[rev_key] = st.session_state.get(rev_key, 0) + 1
+                        status_box.update(
+                            label=f"✅ Hoàn tất bóc tách Layer 2 cho {selected_symbol} ({target_yr})! Hãy đối chiếu bảng bên dưới trước khi bấm Lưu.",
+                            state="complete",
+                        )
+                        st.rerun()
+                    except PdfDownloadError as err:
+                        status_box.update(label="❌ Không tải được file PDF từ URL", state="error")
+                        st.error(str(err))
+                    except Exception as err:
+                        status_box.update(label="❌ Lỗi khi trích xuất bằng Gemini", state="error")
+                        st.error(f"Chi tiết lỗi: {err}")
+
+    # Hiển thị bảng đối chiếu AI nếu vừa trích xuất cho mã/năm hiện tại
+    ai_res: Layer2ExtractionResult | None = st.session_state.get(f"ai_extract_{selected_symbol}_{target_yr}")
+    if ai_res is not None:
+        st.markdown("#### 🔍 Bảng đối chiếu bằng chứng AI (Kiểm tra trước khi Lưu)")
+        audit_rows = []
+        for field_name, label in NUMERIC_FIELD_SPECS:
+            m = getattr(ai_res, field_name)
+            is_warn = (m.confidence != "HIGH") or (m.normalized_value is None)
+            audit_rows.append(
+                {
+                    "Chỉ tiêu": label,
+                    "Giá trị gốc": m.raw_value,
+                    "Đơn vị gốc": m.raw_unit or "—",
+                    "Quy đổi (Tỷ VND)": m.normalized_value,
+                    "Mục Thuyết minh": m.note_ref or "—",
+                    "Trang": m.page_number,
+                    "Độ tin cậy": f"⚠️ {m.confidence}" if is_warn else f"✅ {m.confidence}",
+                    "Trích dẫn nguyên văn": m.evidence_quote or "—",
+                    "_warn": is_warn,
+                }
+            )
+        audit_is_warn = (ai_res.audit_confidence != "HIGH") or (not ai_res.audit_qualification)
+        audit_rows.append(
+            {
+                "Chỉ tiêu": "Ý kiến kiểm toán",
+                "Giá trị gốc": ai_res.audit_qualification or "(Trống)",
+                "Đơn vị gốc": "—",
+                "Quy đổi (Tỷ VND)": ai_res.audit_qualification or "(Trống)",
+                "Mục Thuyết minh": ai_res.audit_note_ref or "—",
+                "Trang": ai_res.audit_page_number,
+                "Độ tin cậy": f"⚠️ {ai_res.audit_confidence}" if audit_is_warn else f"✅ {ai_res.audit_confidence}",
+                "Trích dẫn nguyên văn": ai_res.audit_evidence_quote or "—",
+                "_warn": audit_is_warn,
+            }
+        )
+        ev_df = pd.DataFrame(audit_rows)
+
+        def _highlight_warn(row):
+            if row["_warn"]:
+                return ["background-color: #FEF3C7; color: #92400E;"] * len(row)
+            return ["background-color: #F0FDF4; color: #166534;"] * len(row)
+
+        styled_ev = ev_df.style.apply(_highlight_warn, axis=1)
+        st.dataframe(
+            styled_ev,
+            column_config={"_warn": None},
+            use_container_width=True,
+            hide_index=True,
+        )
+        st.caption("Các dòng tô màu vàng có `confidence != HIGH` hoặc giá trị `null` — bạn nên đối chiếu lại trang PDF tương ứng trước khi bấm Lưu.")
+
+    # --- KHỐI 2: FORM 8 TRƯỜNG (PRE-FILL TỪ AI HOẶC DỮ LIỆU HIỆN CÓ) ---
+    existing_mask = (
+        (notes_df["symbol"] == selected_symbol) & (notes_df["year"] == target_yr)
+        if not notes_df.empty
+        else pd.Series(dtype=bool)
     )
-
-    # Tìm dòng hiện có của (selected_symbol, target_yr) nếu đã lưu trước đó
-    existing_mask = (notes_df["symbol"] == selected_symbol) & (notes_df["year"] == target_yr) if not notes_df.empty else pd.Series(dtype=bool)
     cur_row = notes_df[existing_mask].iloc[-1] if (not notes_df.empty and existing_mask.any()) else None
 
     def _init_num(col: str) -> float | None:
+        if ai_res is not None:
+            val = getattr(ai_res, col).normalized_value
+            if val is not None:
+                return float(val)
         if cur_row is not None and col in cur_row.index and pd.notna(cur_row[col]):
             try:
                 return float(cur_row[col])
@@ -569,29 +760,38 @@ with tab_notes:
                 return None
         return None
 
-    audit_options = [
-        "",
-        "Chấp nhận toàn phần",
-        "Nhấn mạnh - Hoạt động liên tục",
-        "Ngoại trừ",
-        "Trái ngược",
-        "Từ chối",
-    ]
-    cur_audit = str(cur_row["audit_qualification"]).strip() if (cur_row is not None and "audit_qualification" in cur_row.index and pd.notna(cur_row["audit_qualification"])) else ""
+    audit_options = list(AUDIT_QUALIFICATION_VALUES)
+    if ai_res is not None and ai_res.audit_qualification:
+        cur_audit = ai_res.audit_qualification
+    else:
+        cur_audit = (
+            str(cur_row["audit_qualification"]).strip()
+            if (cur_row is not None and "audit_qualification" in cur_row.index and pd.notna(cur_row["audit_qualification"]))
+            else ""
+        )
     if cur_audit and cur_audit not in audit_options:
         audit_options.append(cur_audit)
-    cur_note = str(cur_row["analyst_note"]).strip() if (cur_row is not None and "analyst_note" in cur_row.index and pd.notna(cur_row["analyst_note"])) else ""
 
-    with st.form(key=f"layer2_form_{selected_symbol}_{target_yr}"):
+    if ai_res is not None and ai_res.analyst_note.strip():
+        cur_note = ai_res.analyst_note.strip()
+    else:
+        cur_note = (
+            str(cur_row["analyst_note"]).strip()
+            if (cur_row is not None and "analyst_note" in cur_row.index and pd.notna(cur_row["analyst_note"]))
+            else ""
+        )
+
+    form_rev = st.session_state.get(f"l2_form_rev_{selected_symbol}_{target_yr}", 0)
+    with st.form(key=f"layer2_form_{selected_symbol}_{target_yr}_r{form_rev}"):
         fc1, fc2, fc3 = st.columns(3)
-        v_bonds = fc1.number_input("Trái phiếu đáo hạn 12T (Tỷ VND)", value=_init_num("bonds_due_12m_bn"), min_value=0.0, step=10.0, format="%.1f", placeholder="Để trống nếu chưa có")
-        v_rp = fc2.number_input("Phải thu bên LQ / BCC (Tỷ VND)", value=_init_num("related_party_recv_bn"), min_value=0.0, step=10.0, format="%.1f", placeholder="Để trống nếu chưa có")
-        v_cap_int = fc3.number_input("Lãi vay vốn hóa trong kỳ (Tỷ VND)", value=_init_num("capitalized_interest_bn"), min_value=0.0, step=10.0, format="%.1f", placeholder="Để trống nếu chưa có")
+        v_bonds = fc1.number_input("Trái phiếu đáo hạn 12T (Tỷ VND)", value=_init_num("bonds_due_12m_bn"), min_value=0.0, step=10.0, format="%.2f", placeholder="Để trống nếu chưa có")
+        v_rp = fc2.number_input("Phải thu bên LQ / BCC (Tỷ VND)", value=_init_num("related_party_recv_bn"), min_value=0.0, step=10.0, format="%.2f", placeholder="Để trống nếu chưa có")
+        v_cap_int = fc3.number_input("Lãi vay vốn hóa trong kỳ (Tỷ VND)", value=_init_num("capitalized_interest_bn"), min_value=0.0, step=10.0, format="%.2f", placeholder="Để trống nếu chưa có")
 
         fc4, fc5, fc6 = st.columns(3)
-        v_restr = fc4.number_input("Tiền bị phong tỏa / ký quỹ (Tỷ VND)", value=_init_num("restricted_cash_bn"), min_value=0.0, step=10.0, format="%.1f", placeholder="Để trống nếu chưa có")
-        v_stall = fc5.number_input("Tồn kho vướng pháp lý (Tỷ VND)", value=_init_num("stalled_inventory_bn"), min_value=0.0, step=10.0, format="%.1f", placeholder="Để trống nếu chưa có")
-        v_bcc_prof = fc6.number_input("Lợi nhuận BCC xác minh (Tỷ VND)", value=_init_num("verified_bcc_profit_bn"), min_value=0.0, step=10.0, format="%.1f", placeholder="Cộng vào Core EBIT cho BĐS", help="Lợi nhuận chia sẻ từ hợp đồng BCC hạch toán ở Doanh thu tài chính Mã 21 đã xác minh từ Thuyết minh kiểm toán.")
+        v_restr = fc4.number_input("Tiền bị phong tỏa / ký quỹ (Tỷ VND)", value=_init_num("restricted_cash_bn"), min_value=0.0, step=10.0, format="%.2f", placeholder="Để trống nếu chưa có")
+        v_stall = fc5.number_input("Tồn kho vướng pháp lý (Tỷ VND)", value=_init_num("stalled_inventory_bn"), min_value=0.0, step=10.0, format="%.2f", placeholder="Để trống nếu chưa có")
+        v_bcc_prof = fc6.number_input("Lợi nhuận BCC xác minh (Tỷ VND)", value=_init_num("verified_bcc_profit_bn"), min_value=0.0, step=10.0, format="%.2f", placeholder="Cộng vào Core EBIT cho BĐS", help="Lợi nhuận chia sẻ từ hợp đồng BCC hạch toán ở Doanh thu tài chính Mã 21 đã xác minh từ Thuyết minh kiểm toán.")
 
         v_audit = st.selectbox(
             "Ý kiến kiểm toán",
@@ -600,8 +800,37 @@ with tab_notes:
             format_func=lambda x: "— Chưa cập nhật —" if x == "" else x,
         )
 
-        v_note = st.text_input("Ghi chú từ Thuyết minh BCTC", value=cur_note, placeholder="VD: BCKT kiểm toán ngày ..., thuyết minh số ...")
-        submitted = st.form_submit_button(f"💾 Lưu thuyết minh cho {selected_symbol} ({target_yr}) & Tính lại điểm", type="primary")
+        v_note = st.text_area("Ghi chú từ Thuyết minh BCTC", value=cur_note, height=90, placeholder="VD: BCKT kiểm toán ngày ..., thuyết minh số ...")
+        submitted = st.form_submit_button(f"💾 Lưu vào Layer 2 ({selected_symbol} - {target_yr}) & Tính lại điểm", type="primary")
+
+    def _persist_layer2_df(updated_df: pd.DataFrame, commit_msg: str) -> None:
+        clean_df = updated_df.dropna(subset=["symbol", "year"]).copy()
+        clean_df["symbol"] = clean_df["symbol"].astype(str).str.upper().str.strip()
+        clean_df["year"] = pd.to_numeric(clean_df["year"], errors="coerce").astype("Int64")
+        clean_df = clean_df.drop_duplicates(subset=["symbol", "year"], keep="last").reset_index(drop=True)
+
+        # 1. Cập nhật session_state để toàn bộ bảng điểm tính lại tức thì
+        st.session_state["layer2_notes_df"] = clean_df
+        csv_text = _df_to_notes_csv_text(clean_df)
+        st.session_state["layer2_last_csv_bytes"] = csv_text.encode("utf-8-sig")
+
+        # 2. Lưu Local hoặc commit lên GitHub khi chạy Cloud
+        if not is_cloud:
+            clean_df[LAYER2_CSV_COLUMNS].to_csv(DEFAULT_NOTES_CSV, index=False, encoding="utf-8-sig")
+            st.session_state["layer2_save_msg"] = ("success", f"Đã lưu trực tiếp vào `{DEFAULT_NOTES_CSV.name}` trên máy và tính lại toàn bộ hệ thống!")
+        else:
+            if gh_cfg:
+                ok, msg = commit_csv_to_github(csv_text, commit_msg, config=gh_cfg)
+                st.session_state["layer2_save_msg"] = ("success" if ok else "warning", msg)
+            else:
+                st.session_state["layer2_save_msg"] = (
+                    "info",
+                    "Đã cập nhật điểm tức thì trên phiên làm việc Cloud! "
+                    "Chưa cấu hình `GITHUB_TOKEN` & `GITHUB_REPO` trong Secrets nên hãy dùng nút tải `layer2_notes.csv` bên dưới nếu muốn lưu lâu dài.",
+                )
+
+        load_all_evaluations.clear()
+        load_single_company.clear()
 
     if submitted:
         new_entry = {
@@ -614,17 +843,28 @@ with tab_notes:
             "stalled_inventory_bn": v_stall,
             "verified_bcc_profit_bn": v_bcc_prof,
             "audit_qualification": v_audit,
-            "analyst_note": v_note,
+            "analyst_note": v_note.strip(),
         }
         updated_df = notes_df[~existing_mask].copy() if (not notes_df.empty and existing_mask.any()) else notes_df.copy()
         updated_df = pd.concat([updated_df, pd.DataFrame([new_entry])], ignore_index=True)
-        updated_df["symbol"] = updated_df["symbol"].astype(str).str.upper().str.strip()
-        updated_df["year"] = pd.to_numeric(updated_df["year"], errors="coerce").astype("Int64")
-        updated_df.to_csv(DEFAULT_NOTES_CSV, index=False, encoding="utf-8-sig")
-        load_all_evaluations.clear()
-        load_single_company.clear()
-        st.success(f"Đã lưu Thuyết minh Layer 2 cho {selected_symbol} ({target_yr})! Đang tính lại toàn bộ hệ thống...")
+        _persist_layer2_df(updated_df, f"Update Layer 2 notes for {selected_symbol} ({target_yr})")
         st.rerun()
+
+    # Hiển thị thông báo lưu gần nhất & nút tải CSV nếu chạy Cloud chưa cấu hình GitHub
+    if "layer2_save_msg" in st.session_state:
+        lvl, msg = st.session_state["layer2_save_msg"]
+        getattr(st, lvl)(msg)
+    if is_cloud and not gh_cfg:
+        dl_bytes = st.session_state.get(
+            "layer2_last_csv_bytes",
+            _df_to_notes_csv_text(st.session_state["layer2_notes_df"]).encode("utf-8-sig"),
+        )
+        st.download_button(
+            label="⬇️ Tải file layer2_notes.csv mới nhất",
+            data=dl_bytes,
+            file_name="layer2_notes.csv",
+            mime="text/csv",
+        )
 
     st.divider()
     with st.expander("📋 Xem & chỉnh sửa toàn bộ bảng data/layer2_notes.csv (tất cả doanh nghiệp)", expanded=False):
@@ -635,31 +875,19 @@ with tab_notes:
             column_config={
                 "symbol": st.column_config.TextColumn("Mã CP", help="Nhập mã viết hoa, VD: NVL, HBC, VHM, DXG...", required=True),
                 "year": st.column_config.NumberColumn("Năm", min_value=2019, max_value=2030, step=1, format="%d", required=True),
-                "bonds_due_12m_bn": st.column_config.NumberColumn("Trái phiếu đáo hạn 12T (Tỷ)", format="%.1f"),
-                "related_party_recv_bn": st.column_config.NumberColumn("Phải thu bên LQ / BCC (Tỷ)", format="%.1f"),
-                "capitalized_interest_bn": st.column_config.NumberColumn("Lãi vay vốn hóa (Tỷ)", format="%.1f"),
-                "restricted_cash_bn": st.column_config.NumberColumn("Tiền bị phong tỏa / ký quỹ (Tỷ)", format="%.1f"),
-                "stalled_inventory_bn": st.column_config.NumberColumn("Tồn kho vướng pháp lý (Tỷ)", format="%.1f"),
-                "verified_bcc_profit_bn": st.column_config.NumberColumn("LN BCC xác minh (Tỷ)", format="%.1f"),
+                "bonds_due_12m_bn": st.column_config.NumberColumn("Trái phiếu đáo hạn 12T (Tỷ)", format="%.2f"),
+                "related_party_recv_bn": st.column_config.NumberColumn("Phải thu bên LQ / BCC (Tỷ)", format="%.2f"),
+                "capitalized_interest_bn": st.column_config.NumberColumn("Lãi vay vốn hóa (Tỷ)", format="%.2f"),
+                "restricted_cash_bn": st.column_config.NumberColumn("Tiền bị phong tỏa / ký quỹ (Tỷ)", format="%.2f"),
+                "stalled_inventory_bn": st.column_config.NumberColumn("Tồn kho vướng pháp lý (Tỷ)", format="%.2f"),
+                "verified_bcc_profit_bn": st.column_config.NumberColumn("LN BCC xác minh (Tỷ)", format="%.2f"),
                 "audit_qualification": st.column_config.SelectboxColumn(
                     "Ý kiến kiểm toán",
-                    options=[
-                        "Chấp nhận toàn phần",
-                        "Nhấn mạnh - Hoạt động liên tục",
-                        "Ngoại trừ",
-                        "Trái ngược",
-                        "Từ chối",
-                    ],
+                    options=[v for v in AUDIT_QUALIFICATION_VALUES if v],
                 ),
                 "analyst_note": st.column_config.TextColumn("Ghi chú analyst"),
             },
         )
         if st.button("💾 Lưu toàn bộ bảng & Tính lại điểm"):
-            clean_df = edited_notes.dropna(subset=["symbol", "year"]).copy()
-            clean_df["symbol"] = clean_df["symbol"].astype(str).str.upper().str.strip()
-            clean_df["year"] = clean_df["year"].astype(int)
-            clean_df.to_csv(DEFAULT_NOTES_CSV, index=False, encoding="utf-8-sig")
-            load_all_evaluations.clear()
-            load_single_company.clear()
-            st.success("Đã lưu toàn bộ bảng Layer 2! Đang tính lại...")
+            _persist_layer2_df(edited_notes, "Bulk update Layer 2 notes table")
             st.rerun()
