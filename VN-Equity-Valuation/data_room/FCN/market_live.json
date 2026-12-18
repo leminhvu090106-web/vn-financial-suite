@@ -1,0 +1,17 @@
+{
+  "symbol": "FCN",
+  "fetched_at": "2026-12-09 16:55:34",
+  "source": "Vietcap IQ API",
+  "current_price_vnd": 9970.0,
+  "shares_outstanding_mn": 157.44,
+  "beta": null,
+  "api_market_cap_bn": 1569.67,
+  "calc_market_cap_bn": 1569.68,
+  "market_cap_mismatch_pct": 0.0,
+  "corporate_action_warning": false,
+  "corporate_action_note": "",
+  "statutory_shares_mn": 157.44,
+  "treasury_shares_cost_bn": 0.0,
+  "share_mismatch_pct": 0.0,
+  "shares_overridden": false
+}

@@ -1,0 +1,39 @@
+{
+  "assumptions": [],
+  "projects": [
+    {
+      "Project_Name": "KĐT Nam Vĩnh Yên (191 ha)",
+      "Location": "Vĩnh Yên, Vĩnh Phúc",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 2200.0,
+      "Ownership_Pct": 1.00,
+      "NSA_Sqm": 450000,
+      "Proposed_ASP_Mn": 22.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.60,
+      "Remaining_Cash_Inflow_Pct": 0.80,
+      "Legal_Discount_Pct": 0.20,
+      "Start_Year": 2026,
+      "Delivery_Years": 5,
+      "Legal_Status": "Đang triển khai từng giai đoạn, hấp thụ chậm",
+      "Source_Citation": "BaoMoi, Vietstock (2026): dự án trọng điểm DIG"
+    },
+    {
+      "Project_Name": "KĐT Du lịch Long Tân (332 ha) & Đại Phước",
+      "Location": "Nhơn Trạch, Đồng Nai",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 3800.0,
+      "Ownership_Pct": 1.00,
+      "NSA_Sqm": 900000,
+      "Proposed_ASP_Mn": 28.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.62,
+      "Remaining_Cash_Inflow_Pct": 1.00,
+      "Legal_Discount_Pct": 0.30,
+      "Start_Year": 2027,
+      "Delivery_Years": 6,
+      "Legal_Status": "Hoàn thiện pháp lý giải phóng mặt bằng & hạ tầng vùng",
+      "Source_Citation": "BaoMoi, TinNhanhChungKhoan (2026)"
+    }
+  ]
+}

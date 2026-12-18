@@ -1,0 +1,56 @@
+{
+  "assumptions": [],
+  "projects": [
+    {
+      "Project_Name": "Vinhomes Global Gate (Cổ Loa - 385 ha)",
+      "Location": "Đông Anh, Hà Nội",
+      "Accounting_Channel": "BCC_RECEIVABLE_138",
+      "Book_Cost_Bn": 32000.0,
+      "Ownership_Pct": 0.90,
+      "NSA_Sqm": 1250000,
+      "Proposed_ASP_Mn": 135.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.55,
+      "Remaining_Cash_Inflow_Pct": 0.65,
+      "Legal_Discount_Pct": 0.05,
+      "Start_Year": 2026,
+      "Delivery_Years": 4,
+      "Legal_Status": "Đang mở bán & triển khai thi công mạnh (~4,150 căn thấp tầng + cao tầng)",
+      "Source_Citation": "AnVietLand, VinhomesLand (2026): 385 ha (hợp tác đầu tư BCC với VEFAC)"
+    },
+    {
+      "Project_Name": "Vinhomes Royal Island (Vũ Yên - 877 ha)",
+      "Location": "Thủy Nguyên & Hải An, Hải Phòng",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 45000.0,
+      "Ownership_Pct": 1.00,
+      "NSA_Sqm": 1950000,
+      "Proposed_ASP_Mn": 78.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.58,
+      "Remaining_Cash_Inflow_Pct": 0.70,
+      "Legal_Discount_Pct": 0.05,
+      "Start_Year": 2026,
+      "Delivery_Years": 5,
+      "Legal_Status": "Đang mở bán & bàn giao >8,300 căn thấp tầng",
+      "Source_Citation": "Vingroup, GLand, BDSVinhomes (2026): 877 ha đảo Vũ Yên"
+    },
+    {
+      "Project_Name": "Vinhomes Wonder City (Đan Phượng - 133.4 ha)",
+      "Location": "Đan Phượng, Hà Nội",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 18000.0,
+      "Ownership_Pct": 1.00,
+      "NSA_Sqm": 620000,
+      "Proposed_ASP_Mn": 125.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.54,
+      "Remaining_Cash_Inflow_Pct": 0.90,
+      "Legal_Discount_Pct": 0.10,
+      "Start_Year": 2026,
+      "Delivery_Years": 4,
+      "Legal_Status": "Đang triển khai ~2,350 căn thấp tầng + cao tầng",
+      "Source_Citation": "VnExpress, VinhomesLand (2026): 133.4 ha Đan Phượng"
+    }
+  ]
+}

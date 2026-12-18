@@ -1,0 +1,39 @@
+{
+  "assumptions": [],
+  "projects": [
+    {
+      "Project_Name": "Aqua City (~1,000 ha - Đồng Nai)",
+      "Location": "Biên Hòa, Đồng Nai",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 55000.0,
+      "Ownership_Pct": 0.70,
+      "NSA_Sqm": 2400000,
+      "Proposed_ASP_Mn": 52.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.65,
+      "Remaining_Cash_Inflow_Pct": 0.60,
+      "Legal_Discount_Pct": 0.25,
+      "Start_Year": 2026,
+      "Delivery_Years": 5,
+      "Legal_Status": "Tháo gỡ pháp lý trọng yếu, mở bán lại từ 10/2026 (rủi ro tiến độ cao)",
+      "Source_Citation": "VTCNews, Vietstock, TapChiKinhTeTaiChinh (2026): ~1,000 ha"
+    },
+    {
+      "Project_Name": "NovaWorld Phan Thiết & Hồ Tràm",
+      "Location": "Bình Thuận & Bà Rịa - Vũng Tàu",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 38000.0,
+      "Ownership_Pct": 0.75,
+      "NSA_Sqm": 1800000,
+      "Proposed_ASP_Mn": 42.0,
+      "Net_ASP_Factor": 0.80,
+      "Dev_Cost_Pct": 0.68,
+      "Remaining_Cash_Inflow_Pct": 0.65,
+      "Legal_Discount_Pct": 0.30,
+      "Start_Year": 2027,
+      "Delivery_Years": 6,
+      "Legal_Status": "Đang hoàn thiện pháp lý & bàn giao từng đợt",
+      "Source_Citation": "CafeF, Novaland (2026)"
+    }
+  ]
+}

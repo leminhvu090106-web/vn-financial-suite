@@ -1,0 +1,56 @@
+{
+  "assumptions": [],
+  "projects": [
+    {
+      "Project_Name": "Waterpoint (355 ha - Southgate, Park Village, The Pearl)",
+      "Location": "Bến Lức, Long An",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 6500.0,
+      "Ownership_Pct": 0.65,
+      "NSA_Sqm": 950000,
+      "Proposed_ASP_Mn": 36.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.58,
+      "Remaining_Cash_Inflow_Pct": 0.75,
+      "Legal_Discount_Pct": 0.05,
+      "Start_Year": 2026,
+      "Delivery_Years": 6,
+      "Legal_Status": "Đang bàn giao & mở bán nhiều phân khu",
+      "Source_Citation": "Vietstock, NamLongCorp (2026): 355 ha Bến Lức"
+    },
+    {
+      "Project_Name": "Izumi City (170 ha - Đồng Nai)",
+      "Location": "Biên Hòa, Đồng Nai",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 8200.0,
+      "Ownership_Pct": 0.65,
+      "NSA_Sqm": 680000,
+      "Proposed_ASP_Mn": 55.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.58,
+      "Remaining_Cash_Inflow_Pct": 0.90,
+      "Legal_Discount_Pct": 0.12,
+      "Start_Year": 2026,
+      "Delivery_Years": 5,
+      "Legal_Status": "Đang bàn giao Izumi Canaria & mở bán giai đoạn tiếp theo",
+      "Source_Citation": "Vietstock, VnEconomy, NamLongCorp (2026): 170 ha"
+    },
+    {
+      "Project_Name": "Mizuki Park (26 ha - Trellia Cove/Vista)",
+      "Location": "Bình Chánh, TP.HCM",
+      "Accounting_Channel": "JV_ASSOC_222",
+      "Book_Cost_Bn": 1800.0,
+      "Ownership_Pct": 0.50,
+      "NSA_Sqm": 160000,
+      "Proposed_ASP_Mn": 68.0,
+      "Net_ASP_Factor": 0.85,
+      "Dev_Cost_Pct": 0.55,
+      "Remaining_Cash_Inflow_Pct": 0.80,
+      "Legal_Discount_Pct": 0.05,
+      "Start_Year": 2026,
+      "Delivery_Years": 3,
+      "Legal_Status": "Liên doanh Nhật Bản 50%, đang mở bán & bàn giao",
+      "Source_Citation": "Vietstock, NamLongLand (2026): 26 ha, ~68 tr/m2 chưa VAT"
+    }
+  ]
+}

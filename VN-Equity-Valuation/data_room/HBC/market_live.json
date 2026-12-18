@@ -1,0 +1,17 @@
+{
+  "symbol": "HBC",
+  "fetched_at": "2026-12-09 16:55:33",
+  "source": "Vietcap IQ API",
+  "current_price_vnd": 2600.0,
+  "shares_outstanding_mn": 398.63,
+  "beta": null,
+  "api_market_cap_bn": 1020.9,
+  "calc_market_cap_bn": 1036.44,
+  "market_cap_mismatch_pct": 0.0152,
+  "corporate_action_warning": true,
+  "corporate_action_note": "[DATA_WARNING: Share Count vs VAS Charter Capital Mismatch] Số CP từ API (398.63M) lệch 14.8% so với Vốn điều lệ VAS Mã 411/10 (347.21M). Giữ nguyên số API (tránh lỗi trễ kỳ BCTC nếu mới chia cổ tức CP), đề nghị kiểm tra đối chiếu trước khi khóa.",
+  "statutory_shares_mn": 347.21,
+  "treasury_shares_cost_bn": 0.0,
+  "share_mismatch_pct": 0.1481,
+  "shares_overridden": false
+}

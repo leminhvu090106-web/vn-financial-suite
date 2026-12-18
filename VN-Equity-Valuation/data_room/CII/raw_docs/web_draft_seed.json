@@ -1,0 +1,68 @@
+{
+  "assumptions": [
+    {
+      "Param_Key": "annual_toll_rev_bn",
+      "Param_Label": "Doanh thu thu phí BOT chuẩn hóa / năm",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Tỷ VND",
+      "Proposed_Value": 2603.0,
+      "Source_Citation": "BCTC 2025 CII (VnExpress / CII IR): DT thu phí BOT 2,603 tỷ (~85% tổng DT; Trung Lương–Mỹ Thuận 1,165 tỷ + Xa lộ Hà Nội 768 tỷ + các trạm khác)"
+    },
+    {
+      "Param_Key": "toll_ebitda_margin",
+      "Param_Label": "Biên EBITDA mảng thu phí BOT",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Tỷ lệ (0.78 = 78%)",
+      "Proposed_Value": 0.78,
+      "Source_Citation": "Đặc thù cao tốc TL-MT & XLHN có biên dòng tiền thu phí rất cao"
+    },
+    {
+      "Param_Key": "toll_traffic_growth",
+      "Param_Label": "Tăng trưởng lưu lượng & giá vé BOT (g/năm)",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Tỷ lệ (0.06 = 6.0%)",
+      "Proposed_Value": 0.06,
+      "Source_Citation": "Lưu lượng cửa ngõ TP.HCM & ĐBSCL tăng trưởng ổn định ~6%/năm"
+    },
+    {
+      "Param_Key": "remaining_concession_yrs",
+      "Param_Label": "Thời hạn thu phí BOT bình quân còn lại",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Năm",
+      "Proposed_Value": 16.0,
+      "Source_Citation": "Bình quân gia quyền các dự án BOT CII (mở rộng TP.HCM–TL–MT thu phí ~17.2 năm)"
+    },
+    {
+      "Param_Key": "toll_maint_capex_pct",
+      "Param_Label": "Chi phí duy tu & bảo trì trạm / DT thu phí",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "ANALYST_INPUT",
+      "Unit": "Tỷ lệ (0.05 = 5%)",
+      "Proposed_Value": 0.05,
+      "Source_Citation": "Định mức duy tu định kỳ hạ tầng giao thông đường bộ"
+    },
+    {
+      "Param_Key": "other_assets_net_bn",
+      "Param_Label": "Giá trị quỹ đất Thủ Thiêm / BĐS & tài sản ngoài BOT (sau Haircut)",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Tỷ VND",
+      "Proposed_Value": 4500.0,
+      "Source_Citation": "Tồn kho BĐS & đầu tư ngoài BOT của CII sau chiết khấu thận trọng"
+    },
+    {
+      "Param_Key": "target_ev_ebitda",
+      "Param_Label": "Hệ số EV/EBITDA mục tiêu nhóm Hạ tầng BOT",
+      "Category": "Định giá Hạ tầng BOT (So sánh)",
+      "Data_Tier": "ANALYST_INPUT",
+      "Unit": "x",
+      "Proposed_Value": 9.0,
+      "Source_Citation": "Bội số EV/EBITDA nhóm hạ tầng BOT có chiết khấu rủi ro đòn bẩy"
+    }
+  ],
+  "projects": []
+}

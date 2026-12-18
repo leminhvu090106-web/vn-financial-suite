@@ -1,0 +1,17 @@
+{
+  "symbol": "PDR",
+  "fetched_at": "2026-12-09 16:55:29",
+  "source": "Vietcap IQ API",
+  "current_price_vnd": 10600.0,
+  "shares_outstanding_mn": 997.81,
+  "beta": null,
+  "api_market_cap_bn": 10576.78,
+  "calc_market_cap_bn": 10576.79,
+  "market_cap_mismatch_pct": 0.0,
+  "corporate_action_warning": false,
+  "corporate_action_note": "",
+  "statutory_shares_mn": 997.81,
+  "treasury_shares_cost_bn": 0.0,
+  "share_mismatch_pct": 0.0,
+  "shares_overridden": false
+}

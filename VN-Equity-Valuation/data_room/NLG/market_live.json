@@ -1,0 +1,17 @@
+{
+  "symbol": "NLG",
+  "fetched_at": "2026-12-09 16:55:28",
+  "source": "Vietcap IQ API",
+  "current_price_vnd": 20500.0,
+  "shares_outstanding_mn": 485.1,
+  "beta": null,
+  "api_market_cap_bn": 9944.5,
+  "calc_market_cap_bn": 9944.55,
+  "market_cap_mismatch_pct": 0.0,
+  "corporate_action_warning": false,
+  "corporate_action_note": "",
+  "statutory_shares_mn": 485.1,
+  "treasury_shares_cost_bn": 0.0,
+  "share_mismatch_pct": 0.0,
+  "shares_overridden": false
+}

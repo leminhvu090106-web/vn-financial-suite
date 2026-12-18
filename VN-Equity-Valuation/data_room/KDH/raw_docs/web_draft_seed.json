@@ -1,0 +1,73 @@
+{
+  "assumptions": [],
+  "projects": [
+    {
+      "Project_Name": "Gladia by the Waters (Thấp tầng - Keppel JV)",
+      "Location": "Võ Chí Công, TP. Thủ Đức, TP.HCM (11.8 ha)",
+      "Accounting_Channel": "JV_ASSOC_222",
+      "Book_Cost_Bn": 450.0,
+      "Ownership_Pct": 0.51,
+      "NSA_Sqm": 45000,
+      "Proposed_ASP_Mn": 135.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.48,
+      "Remaining_Cash_Inflow_Pct": 0.65,
+      "Legal_Discount_Pct": 0.00,
+      "Start_Year": 2026,
+      "Delivery_Years": 2,
+      "Legal_Status": "Đang bàn giao & trao sổ hồng từ 2026",
+      "Source_Citation": "CafeF, Vietnambiz, Finba (2026): 226 căn thấp tầng, liên doanh Keppel 51% (TK 222)"
+    },
+    {
+      "Project_Name": "Gladia Heights (Cao tầng - Keppel JV)",
+      "Location": "Võ Chí Công, TP. Thủ Đức, TP.HCM",
+      "Accounting_Channel": "JV_ASSOC_222",
+      "Book_Cost_Bn": 350.0,
+      "Ownership_Pct": 0.51,
+      "NSA_Sqm": 49000,
+      "Proposed_ASP_Mn": 85.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.55,
+      "Remaining_Cash_Inflow_Pct": 0.95,
+      "Legal_Discount_Pct": 0.05,
+      "Start_Year": 2026,
+      "Delivery_Years": 3,
+      "Legal_Status": "Mở bán Q3/2026 (616 căn hộ, đã có GPXD)",
+      "Source_Citation": "Finba, Smartland, Vietnambiz (2026): 616 căn hộ cao tầng (TK 222)"
+    },
+    {
+      "Project_Name": "The Solina (KDC 11A Bình Hưng)",
+      "Location": "Nguyễn Văn Linh, Bình Chánh, TP.HCM (16.4 ha)",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 1800.0,
+      "Ownership_Pct": 1.00,
+      "NSA_Sqm": 125000,
+      "Proposed_ASP_Mn": 88.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.56,
+      "Remaining_Cash_Inflow_Pct": 1.00,
+      "Legal_Discount_Pct": 0.18,
+      "Start_Year": 2027,
+      "Delivery_Years": 4,
+      "Legal_Status": "Đang hoàn thiện pháp lý 1/500 & hạ tầng",
+      "Source_Citation": "Khang Dien, Solina, GroupPhatDat (2026): 16.4 ha (TK 154)"
+    },
+    {
+      "Project_Name": "KCN Lê Minh Xuân mở rộng (GĐ1 90ha / Tổng 110ha)",
+      "Location": "Bình Lợi, Bình Chánh, TP.HCM",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 1200.0,
+      "Ownership_Pct": 1.00,
+      "NSA_Sqm": 650000,
+      "Proposed_ASP_Mn": 16.0,
+      "Net_ASP_Factor": 0.85,
+      "Dev_Cost_Pct": 0.52,
+      "Remaining_Cash_Inflow_Pct": 1.00,
+      "Legal_Discount_Pct": 0.30,
+      "Start_Year": 2027,
+      "Delivery_Years": 5,
+      "Legal_Status": "Chờ chuyển đổi quy hoạch đô thị/NOXH",
+      "Source_Citation": "Vietstock, Finba (2026): gần 110 ha Khang Phúc (TK 154)"
+    }
+  ]
+}

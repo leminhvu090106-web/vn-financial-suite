@@ -1,0 +1,68 @@
+{
+  "assumptions": [
+    {
+      "Param_Key": "annual_toll_rev_bn",
+      "Param_Label": "Doanh thu thu phí BOT chuẩn hóa / năm",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Tỷ VND",
+      "Proposed_Value": 2178.0,
+      "Source_Citation": "BCTC 2025 HHV (Tạp chí Kinh tế Tài chính / eBroker): DT thu phí BOT 2,178 tỷ (~57% tổng DT 3,801 tỷ; gồm Đèo Cả, Hải Vân, BG-LS, Cam Lâm-Vĩnh Hảo)"
+    },
+    {
+      "Param_Key": "toll_ebitda_margin",
+      "Param_Label": "Biên EBITDA mảng thu phí BOT",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Tỷ lệ (0.75 = 75%)",
+      "Proposed_Value": 0.75,
+      "Source_Citation": "Đặc thù hầm & cao tốc Đèo Cả (biên gộp + khấu hao cao, chi phí vận hành trạm thấp)"
+    },
+    {
+      "Param_Key": "toll_traffic_growth",
+      "Param_Label": "Tăng trưởng lưu lượng & giá vé BOT (g/năm)",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Tỷ lệ (0.07 = 7.0%)",
+      "Proposed_Value": 0.07,
+      "Source_Citation": "Tăng trưởng lưu lượng thực tế 2025 (14–24% tại các trạm) chuẩn hóa dài hạn 7%/năm"
+    },
+    {
+      "Param_Key": "remaining_concession_yrs",
+      "Param_Label": "Thời hạn thu phí BOT bình quân còn lại",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Năm",
+      "Proposed_Value": 18.0,
+      "Source_Citation": "Hợp đồng PPP/BOT HHV kéo dài đến ~2045 (còn ~18 năm thu phí)"
+    },
+    {
+      "Param_Key": "toll_maint_capex_pct",
+      "Param_Label": "Chi phí duy tu & bảo trì trạm / DT thu phí",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "ANALYST_INPUT",
+      "Unit": "Tỷ lệ (0.05 = 5%)",
+      "Proposed_Value": 0.05,
+      "Source_Citation": "Định mức duy tu định kỳ hạ tầng giao thông đường bộ"
+    },
+    {
+      "Param_Key": "other_assets_net_bn",
+      "Param_Label": "Giá trị mảng Xây lắp & tài sản ngoài BOT (sau Haircut)",
+      "Category": "Định giá Hạ tầng BOT (SOTP)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Tỷ VND",
+      "Proposed_Value": 3200.0,
+      "Source_Citation": "Mảng xây lắp hạ tầng ~1,620 tỷ/năm + tài sản/đầu tư liên kết ngoài BOT"
+    },
+    {
+      "Param_Key": "target_ev_ebitda",
+      "Param_Label": "Hệ số EV/EBITDA mục tiêu nhóm Hạ tầng BOT",
+      "Category": "Định giá Hạ tầng BOT (So sánh)",
+      "Data_Tier": "ANALYST_INPUT",
+      "Unit": "x",
+      "Proposed_Value": 9.5,
+      "Source_Citation": "Bội số EV/EBITDA trung bình doanh nghiệp hạ tầng thu phí ASEAN/VN (9x–10.5x)"
+    }
+  ],
+  "projects": []
+}

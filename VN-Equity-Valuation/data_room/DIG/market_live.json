@@ -1,0 +1,17 @@
+{
+  "symbol": "DIG",
+  "fetched_at": "2026-12-09 16:55:30",
+  "source": "Vietcap IQ API",
+  "current_price_vnd": 9170.0,
+  "shares_outstanding_mn": 844.19,
+  "beta": null,
+  "api_market_cap_bn": 7741.25,
+  "calc_market_cap_bn": 7741.22,
+  "market_cap_mismatch_pct": 0.0,
+  "corporate_action_warning": false,
+  "corporate_action_note": "",
+  "statutory_shares_mn": 844.19,
+  "treasury_shares_cost_bn": 0.0,
+  "share_mismatch_pct": 0.0,
+  "shares_overridden": false
+}

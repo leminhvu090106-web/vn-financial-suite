@@ -1,0 +1,32 @@
+{
+  "assumptions": [
+    {
+      "Param_Key": "backlog_fdi_infra_bn",
+      "Param_Label": "Backlog nhóm FDI & Hạ tầng công (~62% tổng Backlog)",
+      "Category": "Định giá Xây dựng (Backlog)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Tỷ VND",
+      "Proposed_Value": 48000.0,
+      "Source_Citation": "Tin Nhanh Chứng Khoán & 24HMoney (09/2026): Hạ tầng & FDI dẫn dắt tổng Backlog > 77,000 tỷ"
+    },
+    {
+      "Param_Key": "backlog_residential_bn",
+      "Param_Label": "Backlog nhóm BĐS dân dụng (~38% tổng Backlog)",
+      "Category": "Định giá Xây dựng (Backlog)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Tỷ VND",
+      "Proposed_Value": 29000.0,
+      "Source_Citation": "Tin Nhanh Chứng Khoán & Phowall (09/2026): Phần còn lại trong tổng Backlog 77,000 tỷ"
+    },
+    {
+      "Param_Key": "normalized_rev_bn",
+      "Param_Label": "Doanh thu chuẩn hóa NĐTC 2026-2027 (Kế hoạch ĐHĐCĐ)",
+      "Category": "Định giá Xây dựng (FCFF)",
+      "Data_Tier": "API_WEB_DRAFT",
+      "Unit": "Tỷ VND",
+      "Proposed_Value": 42000.0,
+      "Source_Citation": "ĐHĐCĐ thường niên CTD 10/2026 (Tin Nhanh Chứng Khoán): Kế hoạch DT 42,000 tỷ"
+    }
+  ],
+  "projects": []
+}

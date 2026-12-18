@@ -1,0 +1,39 @@
+{
+  "assumptions": [],
+  "projects": [
+    {
+      "Project_Name": "KĐT Bắc Hà Thanh (Quy Nhơn Iconic - 43.16 ha)",
+      "Location": "Tuy Phước, Bình Định",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 2600.0,
+      "Ownership_Pct": 1.00,
+      "NSA_Sqm": 220000,
+      "Proposed_ASP_Mn": 26.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.58,
+      "Remaining_Cash_Inflow_Pct": 0.85,
+      "Legal_Discount_Pct": 0.10,
+      "Start_Year": 2026,
+      "Delivery_Years": 3,
+      "Legal_Status": "Đã đủ điều kiện mở bán, trọng tâm dòng tiền 2025-2026",
+      "Source_Citation": "CafeF, Vietstock (2026): dự án trọng điểm tại Bình Định"
+    },
+    {
+      "Project_Name": "Thuận An 1 & 2 (Bình Dương)",
+      "Location": "Thuận An, Bình Dương",
+      "Accounting_Channel": "INVENTORY_154",
+      "Book_Cost_Bn": 3200.0,
+      "Ownership_Pct": 1.00,
+      "NSA_Sqm": 280000,
+      "Proposed_ASP_Mn": 38.0,
+      "Net_ASP_Factor": 0.82,
+      "Dev_Cost_Pct": 0.60,
+      "Remaining_Cash_Inflow_Pct": 0.95,
+      "Legal_Discount_Pct": 0.18,
+      "Start_Year": 2026,
+      "Delivery_Years": 4,
+      "Legal_Status": "Đang hoàn thiện pháp lý mở bán",
+      "Source_Citation": "CafeF, Phát Đạt IR (2026)"
+    }
+  ]
+}
