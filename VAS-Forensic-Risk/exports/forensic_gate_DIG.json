@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-19 00:56:44",
+  "generated_at": "2026-12-20 19:54:38",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "DIG",
   "company_name": "DIC Corp",
@@ -17,7 +17,13 @@
     "floor_reason": "Có 1 cờ HIGH (1–2H) — không được xếp loại AN TOÀN (sàn tối thiểu 36.0)",
     "high_flags": 1,
     "medium_flags": 2,
-    "forensic_risk_premium_bps": 325,
+    "forensic_risk_premium_bps": 140,
+    "premium_breakdown": {
+      "base_bps_from_raw_score": 0,
+      "driver_surcharge_bps": 140,
+      "floor_override_bps": 0,
+      "total_bps": 140
+    },
     "asset_haircuts": {
       "inventory_haircut_pct": 0.15,
       "receivables_haircut_pct": 0.25

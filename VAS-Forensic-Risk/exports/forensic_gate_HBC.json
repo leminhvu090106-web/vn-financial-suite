@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-19 00:56:45",
+  "generated_at": "2026-12-20 19:54:38",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "HBC",
   "company_name": "Xây dựng Hòa Bình",
@@ -17,7 +17,13 @@
     "floor_reason": "Kích hoạt 8 cờ HIGH (>= 3); Cờ trọng yếu từ Thuyết minh Layer 2 (Kiểm toán / Trái phiếu đáo hạn / Tồn kho vướng pháp lý)",
     "high_flags": 8,
     "medium_flags": 1,
-    "forensic_risk_premium_bps": 800,
+    "forensic_risk_premium_bps": 590,
+    "premium_breakdown": {
+      "base_bps_from_raw_score": 150,
+      "driver_surcharge_bps": 340,
+      "floor_override_bps": 100,
+      "total_bps": 590
+    },
     "asset_haircuts": {
       "inventory_haircut_pct": 0.1,
       "receivables_haircut_pct": 0.3

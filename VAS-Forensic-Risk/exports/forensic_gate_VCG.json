@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-19 00:56:45",
+  "generated_at": "2026-12-20 19:54:38",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "VCG",
   "company_name": "Vinaconex",
@@ -17,7 +17,13 @@
     "floor_reason": "",
     "high_flags": 0,
     "medium_flags": 2,
-    "forensic_risk_premium_bps": 100,
+    "forensic_risk_premium_bps": 40,
+    "premium_breakdown": {
+      "base_bps_from_raw_score": 0,
+      "driver_surcharge_bps": 40,
+      "floor_override_bps": 0,
+      "total_bps": 40
+    },
     "asset_haircuts": {
       "inventory_haircut_pct": 0.05,
       "receivables_haircut_pct": 0.05
@@ -58,7 +64,7 @@
     "quarter_trade_and_poc_recv_bn": 2848.98,
     "quarter_other_and_loan_recv_bn": 1315.05,
     "quarter_cash_core_bn": 1807.42,
-    "quarter_effective_cash_bn": 9042.27,
+    "quarter_effective_cash_bn": 9057.12,
     "quarter_st_debt_bn": 4555.31,
     "quarter_total_debt_bn": 6073.07,
     "quarter_equity_bn": 12840.26,

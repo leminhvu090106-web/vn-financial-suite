@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-19 00:56:45",
+  "generated_at": "2026-12-20 19:54:38",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "CII",
   "company_name": "Đầu tư Hạ tầng Kỹ thuật TP.HCM",
@@ -17,7 +17,13 @@
     "floor_reason": "Kích hoạt 3 cờ HIGH (>= 3)",
     "high_flags": 3,
     "medium_flags": 1,
-    "forensic_risk_premium_bps": 650,
+    "forensic_risk_premium_bps": 365,
+    "premium_breakdown": {
+      "base_bps_from_raw_score": 25,
+      "driver_surcharge_bps": 240,
+      "floor_override_bps": 100,
+      "total_bps": 365
+    },
     "asset_haircuts": {
       "inventory_haircut_pct": 0.1,
       "receivables_haircut_pct": 0.25
@@ -39,10 +45,10 @@
     "cfo_bn": -501.8445,
     "cfo_3y_sum_bn": -1170.296,
     "total_assets_bn": 37524.8916,
-    "effective_cash_bn": 3019.8379,
+    "effective_cash_bn": 3075.9278,
     "st_debt_bn": 3901.9165,
     "total_debt_bn": 21729.9632,
-    "net_debt_bn": 18710.13,
+    "net_debt_bn": 18654.04,
     "equity_bn": 11957.1083,
     "non_controlling_interest_bn": 3030.6836,
     "parent_equity_bn": 8926.4247,
@@ -60,7 +66,7 @@
     "quarter_trade_and_poc_recv_bn": 614.46,
     "quarter_other_and_loan_recv_bn": 3176.22,
     "quarter_cash_core_bn": 490.67,
-    "quarter_effective_cash_bn": 5732.89,
+    "quarter_effective_cash_bn": 5797.84,
     "quarter_st_debt_bn": 7098.31,
     "quarter_total_debt_bn": 28769.72,
     "quarter_equity_bn": 13217.28,

@@ -33,7 +33,9 @@ def _to_float(val: Any, default: float | None = None) -> float | None:
         return default
 
 
-def _compute_forensic_adjustments(row: pd.Series, sector: str) -> tuple[int, float, str, dict[str, float]]:
+def _compute_forensic_adjustments(
+    row: pd.Series, sector: str, flags: list[dict[str, Any]] | None = None
+) -> tuple[int, float, str, dict[str, float]]:
     """
     Quy đổi điểm Forensic (0–100) sang tham số định giá:
       - forensic_risk_premium_bps = Base Premium theo điểm + 50 bps * số cờ MEDIUM + 150 bps * số cờ HIGH
@@ -42,6 +44,7 @@ def _compute_forensic_adjustments(row: pd.Series, sector: str) -> tuple[int, flo
       - asset_haircuts: chỉ áp cho tồn kho ngoài DCF (BĐS) hoặc phải thu vượt ngưỡng chưa trích lập đủ Mã 137 (XD)
     """
     score = float(row.get("risk_score", 0.0) or 0.0)
+    raw_score = float(row.get("raw_score", score) or 0.0)
     high_flags = int(row.get("high_flags", 0) or 0)
     med_flags = int(row.get("medium_flags", 0) or 0)
     other_recv_pct = float(row.get("other_recv_to_assets", 0.0) or 0.0)
@@ -49,18 +52,33 @@ def _compute_forensic_adjustments(row: pd.Series, sector: str) -> tuple[int, flo
     adv_inv = float(row.get("advances_to_inv", 0.5) if pd.notna(row.get("advances_to_inv")) else 0.5)
 
     # 1. Base Premium theo điểm tổng hợp + Phạt cộng thêm theo từng cờ đơn lẻ (Red-Flag Override)
-    if score < 25.0:
+    if raw_score < 25.0:
         base_bps = 0
-    elif score < 35.0:
+    elif raw_score < 35.0:
         base_bps = 25
-    elif score < 50.0:
+    elif raw_score < 50.0:
         base_bps = 75
-    elif score < 60.0:
+    elif raw_score < 60.0:
         base_bps = 100
     else:
         base_bps = 150
 
-    premium_bps = min(800, base_bps + (med_flags * 50) + (high_flags * 150))
+    # One surcharge per independent risk category; several flags within the same driver do not stack.
+    driver_severity: dict[str, str] = {}
+    for flag in flags or []:
+        severity = str(flag.get("severity", "")).upper()
+        category = str(flag.get("category", "")).strip()
+        if category and severity in {"HIGH", "MEDIUM"}:
+            if driver_severity.get(category) != "HIGH":
+                driver_severity[category] = severity
+    driver_surcharge_bps = sum(100 if severity == "HIGH" else 40 for severity in driver_severity.values())
+    # Backward-compatible fallback for callers that do not provide flag details.
+    if not flags:
+        driver_surcharge_bps = (100 if high_flags else 0) + (40 if med_flags else 0)
+    floor_override_bps = 100 if bool(row.get("floor_triggered", False)) else 0
+    premium_bps = min(800, base_bps + driver_surcharge_bps + floor_override_bps)
+    if high_flags + med_flags > 0 and premium_bps == 0:
+        premium_bps = 40
 
     # 2. Biên an toàn yêu cầu (Margin of Safety) & Khuyến nghị cổng lọc
     if score < 35.0:
@@ -129,7 +147,8 @@ def _extract_latest_quarter(
     q_treasury = _g("bsa83")
     q_ta = _g("bsa53") if abs(_g("bsa53")) > 1e-6 else _g("bsa96")
     q_cash_core = _g("bsa2")
-    q_st_htm = max(0.0, _g("bsa5") - abs(_g("bsa6")))
+    q_trading_net = max(0.0, _g("bsa6") + _g("bsa7"))
+    q_st_htm = max(0.0, _g("bsa5") - q_trading_net)
     q_excluded = max(q_st_htm if st_inv_anom else 0.0, max(0.0, float(restricted_cash_bn or 0.0)))
     q_eff_cash = round(max(0.0, (q_cash_core + q_st_htm) - q_excluded), 2)
     return {
@@ -168,7 +187,25 @@ def build_forensic_contract(symbol: str, sector_override: str | None = None) -> 
 
     last = df_eval.iloc[-1]
     yr = int(last["year"])
-    premium_bps, mos_pct, stance, haircuts = _compute_forensic_adjustments(last, sector)
+    year_flags = flags_by_year.get(yr, [])
+    premium_bps, mos_pct, stance, haircuts = _compute_forensic_adjustments(last, sector, year_flags)
+    raw_score = float(last.get("raw_score", last["risk_score"]) or 0.0)
+    base_bps = 0 if raw_score < 25.0 else 25 if raw_score < 35.0 else 75 if raw_score < 50.0 else 100 if raw_score < 60.0 else 150
+    driver_severity: dict[str, str] = {}
+    for flag in year_flags:
+        sev, category = str(flag.get("severity", "")).upper(), str(flag.get("category", "")).strip()
+        if category and sev in {"HIGH", "MEDIUM"} and driver_severity.get(category) != "HIGH":
+            driver_severity[category] = sev
+    driver_surcharge_bps = sum(100 if sev == "HIGH" else 40 for sev in driver_severity.values())
+    if not year_flags:
+        driver_surcharge_bps = (100 if int(last.get("high_flags", 0) or 0) else 0) + (40 if int(last.get("medium_flags", 0) or 0) else 0)
+    floor_override_bps = 100 if bool(last.get("floor_triggered", False)) else 0
+    premium_breakdown = {
+        "base_bps_from_raw_score": base_bps,
+        "driver_surcharge_bps": driver_surcharge_bps,
+        "floor_override_bps": floor_override_bps,
+        "total_bps": premium_bps,
+    }
     sector_val = "REAL_ESTATE_DEV" if sector == SECTOR_REAL_ESTATE else "CONSTRUCTION"
     distressed = bool(float(last["risk_score"]) >= 60.0 or bool(last.get("floor_triggered", False)))
 
@@ -204,8 +241,9 @@ def build_forensic_contract(symbol: str, sector_override: str | None = None) -> 
             "high_flags": int(last["high_flags"]),
             "medium_flags": int(last["medium_flags"]),
             "forensic_risk_premium_bps": premium_bps,
+            "premium_breakdown": premium_breakdown,
             "asset_haircuts": haircuts,
-            "red_flags_summary": [f"[{f['severity']}] {f['title']}" for f in flags_by_year.get(yr, [])],
+            "red_flags_summary": [f"[{f['severity']}] {f['title']}" for f in year_flags],
         },
         "dynamic_accounting": {
             "unit": "Tỷ VND",

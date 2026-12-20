@@ -2,7 +2,7 @@
 Lõi trích xuất Thuyết minh BCTC (Layer 2) dùng chung cho cả Web (app.py) và Batch Local.
 - Sử dụng Google Gemini Files API + Structured Output (Pydantic).
 - Luôn dọn file đã upload trên Gemini trong khối `finally`.
-- Giữ nguyên 100% schema 8 cột của `data/layer2_notes.csv` và đơn vị chuẩn Tỷ VND.
+- Giữ nguyên schema 10 cột chuẩn của `data/layer2_notes.csv` và đơn vị chuẩn Tỷ VND.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from typing import Any, Callable, Literal, Optional
 import requests
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
+from src.config import LAYER2_CSV_COLUMNS
 
 # Model mặc định (có thể đổi bằng biến môi trường GEMINI_MODEL hoặc chọn trực tiếp trên giao diện web)
 DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
@@ -34,19 +35,6 @@ AUDIT_QUALIFICATION_VALUES = (
     "Trái ngược",
     "Từ chối",
 )
-
-LAYER2_CSV_COLUMNS = [
-    "symbol",
-    "year",
-    "bonds_due_12m_bn",
-    "related_party_recv_bn",
-    "capitalized_interest_bn",
-    "restricted_cash_bn",
-    "stalled_inventory_bn",
-    "verified_bcc_profit_bn",
-    "audit_qualification",
-    "analyst_note",
-]
 
 NUMERIC_FIELD_SPECS: list[tuple[str, str]] = [
     ("bonds_due_12m_bn", "Trái phiếu đáo hạn 12T (Tỷ VND)"),

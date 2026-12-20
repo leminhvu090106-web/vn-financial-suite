@@ -455,6 +455,40 @@ with tab_detail:
             help=f"Tổng CFO 3Y = {c3_sum:,.1f} tỷ | Tổng LNST 3Y = {n3_sum:,.1f} tỷ | CFO 3Y / TS BQ = {_fmt_ratio(row_yr.get('cfo_3y_to_avg_assets'), suffix='', pct=True)}",
         )
 
+        with st.expander("Chỉ báo VAS Thực chiến (Shadow Score P1)", expanded=False):
+            shadow_cols = st.columns(4)
+            missing_shadow_value = float("nan")
+            adv_assets = row_yr.get("adv_suppliers_to_assets", missing_shadow_value)
+            rollover = row_yr.get("debt_rollover_ratio", missing_shadow_value)
+            nci_equity = row_yr.get("nci_to_equity", missing_shadow_value)
+            parent_share = row_yr.get("parent_ni_share", missing_shadow_value)
+            shadow_cols[0].metric("Trả trước NCC / TS", _fmt_ratio(adv_assets, suffix="", pct=True))
+            shadow_cols[1].metric("Tỷ lệ đảo nợ", _fmt_ratio(rollover, suffix="x"))
+            shadow_cols[2].metric("NCI / VCSH", _fmt_ratio(nci_equity, suffix="", pct=True))
+            shadow_cols[3].metric("LNST mẹ / hợp nhất", _fmt_ratio(parent_share, suffix="", pct=True))
+            st.caption(f"Shadow risk delta: +{float(row_yr.get('shadow_risk_delta', 0.0) or 0.0):.1f} điểm tham chiếu; không làm thay đổi Risk Score gốc.")
+            shadow_flags = row_yr.get("shadow_flags", [])
+            if isinstance(shadow_flags, list) and shadow_flags:
+                for shadow_flag in shadow_flags:
+                    st.warning(f"**{shadow_flag['severity']} · {shadow_flag['category']} (+{shadow_flag['points']:.0f})** — {shadow_flag['detail']}")
+            else:
+                st.caption("Không có shadow flag theo các ngưỡng P1 hiện tại.")
+
+        with st.expander("Phụ lục Học thuật (RSST / Dechow F-Score / Montier C-Score)", expanded=False):
+            st.caption("Chỉ báo sàng lọc học thuật tham chiếu; không cộng vào thang điểm Forensic 100.")
+            academic_row = {
+                "RSST Accruals": row_yr.get("rsst_accruals"),
+                "Dechow F-Score (M1)": row_yr.get("dechow_f_score"),
+                "Montier C-Score (0–6)": row_yr.get("montier_c_score"),
+            }
+            st.dataframe(pd.DataFrame([academic_row]), hide_index=True, width="stretch")
+            st.caption(f"Chuẩn kế toán áp dụng: **{row_yr.get('accounting_standard', 'N/A')}**")
+            c_triggers = row_yr.get("montier_c_triggers", [])
+            if isinstance(c_triggers, list) and c_triggers:
+                st.markdown("**Montier C-Score triggers:** " + "; ".join(c_triggers))
+            else:
+                st.caption("Không có trigger Montier theo các điều kiện hiện tại.")
+
         if bool(row_yr.get("floor_lifted", False)):
             st.error(
                 f"🚨 **Cơ chế Sàn rủi ro (Risk Floor) đã nâng điểm từ {float(row_yr.get('raw_score', 0)):.1f} lên {float(row_yr['risk_score']):.1f}:** "
@@ -892,8 +926,7 @@ with tab_notes:
                 st.session_state["layer2_save_msg"] = (
                     target_key,
                     "info",
-                    "Đã cập nhật điểm tức thì trên phiên làm việc Cloud! "
-                    "Chưa cấu hình `GITHUB_TOKEN` & `GITHUB_REPO` trong Secrets nên hãy dùng nút tải `layer2_notes.csv` bên dưới nếu muốn lưu lâu dài.",
+                    "Đã cập nhật trong phiên Cloud hiện tại. Chỉnh sửa chỉ được lưu tạm và sẽ mất khi phiên/container khởi động lại; hãy tải `layer2_notes.csv` bên dưới để lưu lâu dài.",
                 )
 
         load_all_evaluations.clear()
@@ -930,7 +963,7 @@ with tab_notes:
     if "layer2_save_msg" in st.session_state:
         msg_target, lvl, msg = st.session_state["layer2_save_msg"]
         if msg_target is None or msg_target == (selected_symbol, int(target_yr)):
-            getattr(st, lvl)(msg)
+            getattr(st, "warning" if (is_cloud and not gh_cfg) else lvl)(msg)
     if is_cloud and not gh_cfg:
         dl_bytes = st.session_state.get(
             "layer2_last_csv_bytes",

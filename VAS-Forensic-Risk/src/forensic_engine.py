@@ -16,6 +16,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from src.academic_models import compute_academic_metrics
+
 from src.config import (
     BENEISH_THRESHOLD,
     SECTOR_REAL_ESTATE,
@@ -60,6 +62,11 @@ def compute_forensic_metrics(df_vas: pd.DataFrame) -> pd.DataFrame:
         "delta_st_htm_inv",
         "equity_non_ni_change",
         "st_debt_to_cash",
+        "adv_suppliers_to_assets",
+        "adv_suppliers_yoy",
+        "debt_rollover_ratio",
+        "nci_to_equity",
+        "parent_ni_share",
         "net_debt_to_equity",
         "avg_total_debt",
         "eff_interest_raw",
@@ -128,6 +135,17 @@ def compute_forensic_metrics(df_vas: pd.DataFrame) -> pd.DataFrame:
         adj_core_ebit = core_ebit + bcc_adj
         cash_core = r["cash"]
         st_htm = r["st_htm_inv"]
+        df.at[i, "adv_suppliers_to_assets"] = _safe_div(r.get("advances_to_suppliers", np.nan), ta)
+        if i > 0 and df.iloc[i - 1].get("advances_to_suppliers", 0.0) > 0:
+            df.at[i, "adv_suppliers_yoy"] = _safe_div(
+                r.get("advances_to_suppliers", np.nan) - df.iloc[i - 1].get("advances_to_suppliers", 0.0),
+                df.iloc[i - 1].get("advances_to_suppliers", 0.0),
+            )
+        repayment = float(r.get("debt_repayment", 0.0) or 0.0)
+        if repayment > 10.0:
+            df.at[i, "debt_rollover_ratio"] = _safe_div(r.get("debt_proceeds", np.nan), repayment)
+        df.at[i, "nci_to_equity"] = _safe_div(r.get("non_controlling_interest", np.nan), eq) if eq > 0 else np.nan
+        df.at[i, "parent_ni_share"] = _safe_div(r.get("parent_net_income", np.nan), ni) if ni > 10.0 else np.nan
 
         df.at[i, "gross_margin"] = _safe_div(gross_profit, rev)
         df.at[i, "asset_turnover"] = _safe_div(rev, ta)
@@ -153,7 +171,8 @@ def compute_forensic_metrics(df_vas: pd.DataFrame) -> pd.DataFrame:
         if i > 0:
             p = df.iloc[i - 1]
             delta_cash = cash_core - p["cash"]
-            recon_gap = delta_cash - net_cf
+            fx_cash_effect = float(r.get("fx_cash_effect", 0.0) or 0.0)
+            recon_gap = delta_cash - (net_cf + fx_cash_effect)
             df.at[i, "cash_recon_gap"] = recon_gap
             cash_prev_safe = max(float(p["cash"]), 1.0)
             # Khớp nối Tiền – LCTT: chuẩn hóa theo quy mô Tiền đầu kỳ (>5% & >100 tỷ) hoặc >1% Tổng TS
@@ -1086,6 +1105,45 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
     raw_score = min(100.0, round(score, 1))
     score = raw_score
 
+    # Shadow Score P1: informational VAS signals kept separate from the production score.
+    shadow_flags: list[dict[str, Any]] = []
+    shadow_risk_delta = 0.0
+    adv_suppliers_to_assets = float(row.get("adv_suppliers_to_assets", np.nan))
+    adv_suppliers_yoy = float(row.get("adv_suppliers_yoy", np.nan))
+    if pd.notna(adv_suppliers_to_assets) and adv_suppliers_to_assets >= 0.12:
+        shadow_risk_delta += 4.0
+        shadow_flags.append({"severity": "HIGH", "category": "Ứng trước nhà cung cấp", "points": 4.0,
+                             "detail": f"Trả trước NCC / Tổng tài sản = {adv_suppliers_to_assets:.1%} (≥12%)."})
+    elif (pd.notna(adv_suppliers_to_assets) and adv_suppliers_to_assets >= 0.08
+          and pd.notna(adv_suppliers_yoy) and adv_suppliers_yoy > 0.50):
+        shadow_risk_delta += 2.0
+        shadow_flags.append({"severity": "MEDIUM", "category": "Ứng trước nhà cung cấp", "points": 2.0,
+                             "detail": f"Trả trước NCC / Tổng tài sản = {adv_suppliers_to_assets:.1%}; tăng YoY {adv_suppliers_yoy:.1%}."})
+
+    debt_rollover_ratio = float(row.get("debt_rollover_ratio", np.nan))
+    eff_cash = float(row.get("effective_cash_buf", 0.0) or 0.0)
+    debt_repayment = float(row.get("debt_repayment", 0.0) or 0.0)
+    debt_rollover_stress = (float(row.get("st_debt_to_cash", np.nan)) >= 1.5
+                            and (float(row.get("cfo", 0.0) or 0.0) < 0 or cfo_3y < 0)
+                            and ((pd.notna(debt_rollover_ratio) and debt_rollover_ratio >= 1.1)
+                                 or debt_repayment > eff_cash * 1.5))
+    if debt_rollover_stress:
+        shadow_risk_delta += 4.0
+        shadow_flags.append({"severity": "HIGH", "category": "Tái cấp vốn / đảo nợ", "points": 4.0,
+                             "detail": f"Áp lực thanh khoản kèm Debt Rollover={debt_rollover_ratio:.2f}x; trả nợ gốc {debt_repayment:,.1f} tỷ so với tiền khả dụng {eff_cash:,.1f} tỷ."})
+
+    nci_to_equity = float(row.get("nci_to_equity", np.nan))
+    parent_ni_share = float(row.get("parent_ni_share", np.nan))
+    if pd.notna(nci_to_equity) and nci_to_equity >= 0.35:
+        shadow_risk_delta += 2.0
+        shadow_flags.append({"severity": "INFO", "category": "NCI / VCSH", "points": 2.0,
+                             "detail": f"NCI / VCSH = {nci_to_equity:.1%}; xem thuyết minh về cam kết mua lại/put option, không mặc định coi là nợ."})
+    ni = float(row.get("net_income", 0.0) or 0.0)
+    if ni > 50.0 and pd.notna(parent_ni_share) and parent_ni_share < 0.50:
+        shadow_risk_delta += 2.0
+        shadow_flags.append({"severity": "MEDIUM", "category": "LNST thuộc cổ đông mẹ", "points": 2.0,
+                             "detail": f"LNST cổ đông mẹ / LNST hợp nhất = {parent_ni_share:.1%} dù LNST hợp nhất >50 tỷ."})
+
     # ================= LAYER 2 THUYẾT MINH (OVERLAY ĐỘC LẬP) =================
     bonds_due = row.get("bonds_due_12m_bn", np.nan)
     rp_recv = row.get("related_party_recv_bn", np.nan)
@@ -1138,8 +1196,8 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
         proj_inv_l2 = float(row.get("project_inventory", 0.0) or 0.0)
         eq_l2 = float(row.get("equity", 0.0) or 0.0)
         stalled_to_ta = (float(stalled_inv) / ta_l2) if ta_l2 > 0 else 0.0
-        stalled_to_inv = (float(stalled_inv) / proj_inv_l2) if proj_inv_l2 > 0 else 0.0
-        if stalled_to_ta >= 0.15 or stalled_to_inv >= 0.30:
+        stalled_to_inv = (float(stalled_inv) / proj_inv_l2) if proj_inv_l2 > 0 else np.nan
+        if stalled_to_ta >= 0.15 or (pd.notna(stalled_to_inv) and stalled_to_inv >= 0.30):
             if stalled_to_ta >= 0.25 or (eq_l2 > 0 and float(stalled_inv) >= eq_l2):
                 layer2_severe = True
             _add_flag(
@@ -1147,7 +1205,8 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
                 "HIGH",
                 "Thuyết minh (Layer 2)",
                 "Tồn kho dự án vướng pháp lý / đình trệ ở mức trọng yếu",
-                f"Tồn kho vướng pháp lý = {float(stalled_inv):,.1f} tỷ ({stalled_to_ta*100:.1f}% Tổng TS; {stalled_to_inv*100:.1f}% Tồn kho dự án).",
+                f"Tồn kho vướng pháp lý = {float(stalled_inv):,.1f} tỷ ({stalled_to_ta*100:.1f}% Tổng TS"
+                + (f"; {stalled_to_inv*100:.1f}% Tồn kho dự án)." if pd.notna(stalled_to_inv) else ")."),
             )
         elif stalled_to_ta >= 0.05:
             _add_flag(
@@ -1220,6 +1279,8 @@ def score_row_forensic(row: pd.Series, sector: str) -> dict[str, Any]:
         "floor_triggered": floor_triggered,
         "floor_lifted": floor_lifted,
         "floor_reason": "; ".join(floor_reasons),
+        "shadow_risk_delta": shadow_risk_delta,
+        "shadow_flags": shadow_flags,
     }
 
 
@@ -1229,7 +1290,7 @@ def evaluate_company(
     min_display_year: int = START_YEAR,
 ) -> tuple[pd.DataFrame, dict[int, list[dict[str, str]]]]:
     """Chạy toàn bộ chuỗi Forensic cho 1 công ty và trả về bảng kết quả + dict Red Flags theo năm."""
-    df_m = compute_forensic_metrics(df_vas)
+    df_m = compute_academic_metrics(compute_forensic_metrics(df_vas))
     if df_m.empty:
         return df_m, {}
 
@@ -1245,6 +1306,8 @@ def evaluate_company(
     floor_flags: list[bool] = []
     floor_lifted_flags: list[bool] = []
     floor_reasons: list[str] = []
+    shadow_deltas: list[float] = []
+    shadow_flags_by_row: list[list[dict[str, Any]]] = []
 
     for _, row in df_m.iterrows():
         res = score_row_forensic(row, sector)
@@ -1258,6 +1321,8 @@ def evaluate_company(
         floor_flags.append(res["floor_triggered"])
         floor_lifted_flags.append(res["floor_lifted"])
         floor_reasons.append(res["floor_reason"])
+        shadow_deltas.append(res["shadow_risk_delta"])
+        shadow_flags_by_row.append(res["shadow_flags"])
         flags_by_year[yr] = res["flags"]
 
     df_m["raw_score"] = raw_scores
@@ -1269,4 +1334,6 @@ def evaluate_company(
     df_m["floor_triggered"] = floor_flags
     df_m["floor_lifted"] = floor_lifted_flags
     df_m["floor_reason"] = floor_reasons
+    df_m["shadow_risk_delta"] = shadow_deltas
+    df_m["shadow_flags"] = shadow_flags_by_row
     return df_m, flags_by_year

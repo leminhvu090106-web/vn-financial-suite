@@ -5,6 +5,19 @@ lấy dữ liệu động từ năm 2019 đến năm kiểm toán mới nhất.
 """
 from pathlib import Path
 
+LAYER2_CSV_COLUMNS = [
+    "symbol",
+    "year",
+    "bonds_due_12m_bn",
+    "related_party_recv_bn",
+    "capitalized_interest_bn",
+    "restricted_cash_bn",
+    "stalled_inventory_bn",
+    "verified_bcc_profit_bn",
+    "audit_qualification",
+    "analyst_note",
+]
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 RAW_DATA_DIR = DATA_DIR / "raw"

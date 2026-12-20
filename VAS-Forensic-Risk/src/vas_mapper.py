@@ -13,9 +13,34 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from src.config import DATA_DIR, START_YEAR
+from src.config import DATA_DIR, LAYER2_CSV_COLUMNS, START_YEAR
 
 DEFAULT_NOTES_CSV = DATA_DIR / "layer2_notes.csv"
+
+# Canonical concepts -> Vietcap IQ field IDs. TT99 mappings remain empty until
+# its IQ presentation is validated field by field against published statements.
+STANDARD_FIELD_MAPS: dict[str, dict[str, str]] = {
+    "TT200_2014": {
+        "cash": "bsa2", "st_investments": "bsa5", "trading_securities": "bsa6",
+        "trading_securities_provision": "bsa7", "current_assets": "bsa1",
+        "current_liabilities": "bsa55", "st_debt": "bsa56", "lt_debt": "bsa71",
+        "total_assets": "bsa53", "total_liabilities": "bsa54", "revenue": "isa3",
+        "net_income": "isa20", "parent_net_income": "isa22", "cfo": "cfa18",
+        "cfi": "cfa26", "cff": "cfa34", "fx_cash_effect": "cfa37",
+    },
+    "TT99_2025": {},  # Populate only after validating TT99-era IQ data.
+}
+
+
+def resolve_accounting_standard(fiscal_year: int, fy_start_month: int = 1) -> str:
+    """Resolve the accounting regime from fiscal year-end year and start month."""
+    month = int(fy_start_month)
+    if not 1 <= month <= 12:
+        raise ValueError("fy_start_month must be between 1 and 12")
+    # TT99 applies to years starting on/after 2026-01-01. With a non-January
+    # start, the first qualifying fiscal year ends in 2027.
+    cutoff_fy_end_year = 2026 if month == 1 else 2027
+    return "TT99_2025" if int(fiscal_year) >= cutoff_fy_end_year else "TT200_2014"
 
 
 def _num(row: dict[str, Any], key: str, default: float = 0.0) -> float:
@@ -33,18 +58,7 @@ def ensure_notes_template(path: Path = DEFAULT_NOTES_CSV) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
         template = pd.DataFrame(
-            columns=[
-                "symbol",
-                "year",
-                "bonds_due_12m_bn",          # Trái phiếu đáo hạn trong 12 tháng (Tỷ VND)
-                "related_party_recv_bn",     # Phải thu bên liên quan / Hợp tác đầu tư BCC (Tỷ VND)
-                "capitalized_interest_bn",   # Chi phí lãi vay vốn hóa trong kỳ (Tỷ VND)
-                "restricted_cash_bn",        # Tiền bị phong tỏa / ký quỹ / cầm cố (Tỷ VND)
-                "stalled_inventory_bn",      # Tồn kho dự án vướng pháp lý / chậm tiến độ (Tỷ VND)
-                "verified_bcc_profit_bn",    # Lợi nhuận BCC đã xác minh từ Thuyết minh (cộng vào Core EBIT cho BĐS)
-                "audit_qualification",       # Ý kiến kiểm toán: CLEAN / EMPHASIS / QUALIFIED / ADVERSE / DISCLAIMER
-                "analyst_note",              # Ghi chú định tính ngắn từ Thuyết minh
-            ]
+            columns=LAYER2_CSV_COLUMNS
         )
         template.to_csv(path, index=False, encoding="utf-8-sig")
     return path
@@ -63,6 +77,7 @@ def map_vas_annual(
     raw_data: dict[str, Any],
     notes_df: pd.DataFrame | None = None,
     min_year: int = START_YEAR - 2,  # Lấy từ 2017 để kiểm chứng đủ 3Y (2019-2020) & Beneish M-Score
+    fy_start_month: int = 1,
 ) -> pd.DataFrame:
     """
     Ánh xạ dữ liệu thô Vietcap IQ -> DataFrame chuẩn VAS (đơn vị: Tỷ VND),
@@ -93,8 +108,10 @@ def map_vas_annual(
         current_assets = _num(bs, "bsa1") / scale           # Mã 100: Tài sản ngắn hạn
         cash = _num(bs, "bsa2") / scale                     # Mã 110: Tiền và các khoản tương đương tiền
         st_investments = _num(bs, "bsa5") / scale           # Mã 120: Đầu tư tài chính ngắn hạn
-        st_trading_sec = abs(_num(bs, "bsa6")) / scale      # Mã 121: Chứng khoán kinh doanh (KHÔNG tính vào đệm thanh khoản)
-        st_htm_inv = max(0.0, st_investments - st_trading_sec)  # Mã 123 (ước tách): Đầu tư nắm giữ đến ngày đáo hạn
+        st_trading_sec_gross = _num(bs, "bsa6") / scale    # Mã 121: Chứng khoán kinh doanh trước dự phòng
+        st_trading_sec_provision = _num(bs, "bsa7") / scale # Mã 122: Dự phòng; Vietcap trả dấu âm
+        st_trading_sec_net = max(0.0, st_trading_sec_gross + st_trading_sec_provision)
+        st_htm_inv = max(0.0, st_investments - st_trading_sec_net)  # Mã 123 (ước tách): Đầu tư nắm giữ đến ngày đáo hạn
         cash_and_st_inv = cash + st_htm_inv
 
         st_receivables = _num(bs, "bsa8") / scale           # Mã 130: Các khoản phải thu ngắn hạn
@@ -167,6 +184,7 @@ def map_vas_annual(
         cff = _num(cf, "cfa34") / scale                     # Mã 40: Lưu chuyển tiền thuần từ HĐTC
         net_cf = cfo + cfi + cff                            # Mã 50: Lưu chuyển tiền thuần trong kỳ
         cf_cash_begin = _num(cf, "cfa36") / scale           # Mã 60: Tiền và tương đương tiền đầu kỳ
+        fx_cash_effect = _num(cf, "cfa37") / scale          # Mã 61: Ảnh hưởng thay đổi tỷ giá hối đoái quy đổi ngoại tệ
         cf_cash_end = _num(cf, "cfa38") / scale             # Mã 70: Tiền và tương đương tiền cuối kỳ
         capex = abs(_num(cf, "cfa19")) / scale              # Mã 21: Tiền chi mua sắm, xây dựng TSCĐ
         debt_proceeds = abs(_num(cf, "cfa29")) / scale      # Mã 33: Tiền thu từ đi vay
@@ -190,12 +208,16 @@ def map_vas_annual(
             {
                 "symbol": sym,
                 "year": y,
+                "accounting_standard": resolve_accounting_standard(y, fy_start_month),
                 "period_type": "ANNUAL",
                 "current_assets": current_assets,
                 "cash": cash,
                 "st_investments": st_investments,
-                "st_trading_sec": st_trading_sec,
+                "st_trading_sec": st_trading_sec_net,
                 "st_htm_inv": st_htm_inv,
+                "st_trading_sec_gross": st_trading_sec_gross,
+                "st_trading_sec_provision": st_trading_sec_provision,
+                "st_trading_sec_net": st_trading_sec_net,
                 "cash_and_st_inv": cash_and_st_inv,
                 "st_receivables": st_receivables,
                 "trade_receivables": trade_receivables,
@@ -256,6 +278,7 @@ def map_vas_annual(
                 "cff": cff,
                 "net_cf": net_cf,
                 "cf_cash_begin": cf_cash_begin,
+                "fx_cash_effect": fx_cash_effect,
                 "cf_cash_end": cf_cash_end,
                 "capex": capex,
                 "debt_proceeds": debt_proceeds,
@@ -268,16 +291,7 @@ def map_vas_annual(
     df = pd.DataFrame(rows).sort_values("year").reset_index(drop=True)
 
     # --- GHÉP LAYER 2: THUYẾT MINH BỔ SUNG (NẾU CÓ) ---
-    layer2_cols = [
-        "bonds_due_12m_bn",
-        "related_party_recv_bn",
-        "capitalized_interest_bn",
-        "restricted_cash_bn",
-        "stalled_inventory_bn",
-        "verified_bcc_profit_bn",
-        "audit_qualification",
-        "analyst_note",
-    ]
+    layer2_cols = [col for col in LAYER2_CSV_COLUMNS if col not in {"symbol", "year"}]
     for col in layer2_cols:
         df[col] = np.nan if col.endswith("_bn") else ""
 

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-19 00:56:44",
+  "generated_at": "2026-12-20 19:54:37",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "VHM",
   "company_name": "Vinhomes",
@@ -17,7 +17,13 @@
     "floor_reason": "",
     "high_flags": 0,
     "medium_flags": 5,
-    "forensic_risk_premium_bps": 250,
+    "forensic_risk_premium_bps": 160,
+    "premium_breakdown": {
+      "base_bps_from_raw_score": 0,
+      "driver_surcharge_bps": 160,
+      "floor_override_bps": 0,
+      "total_bps": 160
+    },
     "asset_haircuts": {
       "inventory_haircut_pct": 0.05,
       "receivables_haircut_pct": 0.15

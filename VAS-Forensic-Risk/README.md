@@ -6,7 +6,7 @@ Hệ thống **Kế toán điều tra (Forensic Accounting) & Cảnh báo Rủi 
 - **Tách riêng 2 bộ chấm điểm ngành (0 – 100 điểm)**:
   - **Bất động sản** (`VHM, KDH, NLG, NVL, PDR, DIG`): Thanh khoản & nợ ngắn hạn, Lãi vay thực chi (bắt lãi vay vốn hóa), CFO/LNST trượt 3 năm, Tồn kho dự án vs Người mua trả tiền trước, Phải thu khác / BCC.
   - **Xây dựng & Hạ tầng** (`CTD, VCG, HHV, HBC, FCN, CII`): Tỷ trọng phải thu & DSO, Chất lượng dòng tiền, Đòn bẩy & trả lãi thực chi, Biên lợi nhuận gộp.
-- **Mô hình định lượng & Layer 2 Thuyết minh**: Beneish M-Score (tham chiếu VAS), Altman Z''-Score (Emerging Markets), và bảng bổ sung Thuyết minh BCTC (`data/notes/notes_override.csv`).
+- **Mô hình định lượng & Layer 2 Thuyết minh**: Beneish M-Score (tham chiếu VAS), Altman Z''-Score (Emerging Markets), và bảng bổ sung Thuyết minh BCTC (`data/layer2_notes.csv`).
 - **Web Dashboard tương tác (`app.py`)**:
   - Bản đồ nhiệt (Heatmap) 12 mã đối xứng theo năm, biểu đồ Plotly chuỗi thời gian, danh sách Red Flags tiếng Việt.
   - **Tra cứu mã cổ phiếu bất kỳ** trên HOSE/HNX/UPCoM (nhập mã + chọn Profile ngành để tự động kéo BCTC từ Vietcap IQ, chấm điểm & xuất báo cáo).
@@ -53,8 +53,7 @@ VAS-Forensic-Risk/
 ├── README.md                  # Hướng dẫn sử dụng
 ├── data/
 │   ├── raw/                   # Cache BCTC 12 mã từ Vietcap IQ (*_vci.json)
-│   └── notes/
-│       └── notes_override.csv # Dữ liệu Layer 2 bổ sung từ Thuyết minh BCTC
+│   └── layer2_notes.csv       # Dữ liệu Layer 2 bổ sung từ Thuyết minh BCTC
 ├── src/
 │   ├── config.py              # Cấu hình 12 mã & ngưỡng tham chiếu
 │   ├── data_fetcher.py        # Kéo & cache BCTC từ Vietcap IQ

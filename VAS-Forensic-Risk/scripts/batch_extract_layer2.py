@@ -150,6 +150,7 @@ def merge_staging_to_notes(
     staging_path: Path = STAGING_CSV_PATH,
     notes_path: Path = DEFAULT_NOTES_CSV,
     overwrite_notes: bool = False,
+    strict_unique: bool = False,
 ) -> pd.DataFrame:
     """
     Merge dữ liệu từ layer2_staging.csv sang layer2_notes.csv với cơ chế BẢO TOÀN DỮ LIỆU CŨ:
@@ -169,6 +170,19 @@ def merge_staging_to_notes(
 
     notes_df = _clean_symbol_year_df(notes_df)
     staging_df = _clean_symbol_year_df(staging_df)
+
+    duplicate_keys: dict[str, list[tuple[str, int]]] = {}
+    for label, frame in (("notes_df", notes_df), ("staging_df", staging_df)):
+        duplicates = frame.loc[frame.duplicated(["symbol", "year"], keep=False), ["symbol", "year"]]
+        keys = sorted({(str(r.symbol), int(r.year)) for r in duplicates.itertuples(index=False)})
+        if keys:
+            duplicate_keys[label] = keys
+    if duplicate_keys:
+        details = "; ".join(f"{name}: {keys}" for name, keys in duplicate_keys.items())
+        message = f"Trùng key (symbol, year) trước merge — {details}"
+        if strict_unique:
+            raise ValueError(message)
+        print(f"[WARNING] {message}. Merge hiện tại sẽ giữ dòng cuối theo thứ tự file.")
 
     if staging_df.empty:
         print("[INFO] File staging không có dòng hợp lệ nào để merge.")
@@ -244,6 +258,7 @@ def main() -> None:
     parser.add_argument("--symbols", nargs="*", default=None, help="Chỉ chạy trích xuất cho các mã chỉ định (VD: --symbols NVL NLG)")
     parser.add_argument("--merge", action="store_true", help="Chạy trích xuất xong rồi tự động merge sang layer2_notes.csv")
     parser.add_argument("--merge-only", action="store_true", help="Không gọi Gemini, chỉ merge từ layer2_staging.csv sang layer2_notes.csv")
+    parser.add_argument("--strict-unique", action="store_true", help="Raise ValueError nếu notes hoặc staging có key (symbol, year) trùng")
     parser.add_argument(
         "--overwrite-notes",
         action="store_true",
@@ -265,6 +280,7 @@ def main() -> None:
             staging_path=args.staging,
             notes_path=args.notes,
             overwrite_notes=args.overwrite_notes,
+            strict_unique=args.strict_unique,
         )
 
 

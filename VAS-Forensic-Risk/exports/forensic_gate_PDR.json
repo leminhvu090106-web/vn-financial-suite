@@ -1,6 +1,6 @@
 {
   "schema_version": "1.2",
-  "generated_at": "2026-12-19 00:56:44",
+  "generated_at": "2026-12-20 19:54:38",
   "source_system": "VAS-Forensic-Risk v2.2",
   "symbol": "PDR",
   "company_name": "Phát Đạt",
@@ -17,7 +17,13 @@
     "floor_reason": "Kích hoạt 4 cờ HIGH (>= 3)",
     "high_flags": 4,
     "medium_flags": 4,
-    "forensic_risk_premium_bps": 800,
+    "forensic_risk_premium_bps": 590,
+    "premium_breakdown": {
+      "base_bps_from_raw_score": 150,
+      "driver_surcharge_bps": 340,
+      "floor_override_bps": 100,
+      "total_bps": 590
+    },
     "asset_haircuts": {
       "inventory_haircut_pct": 0.35,
       "receivables_haircut_pct": 0.05
