@@ -162,8 +162,16 @@ def _cached_export_bundle(
     return excel_b, pdf_b, md_b
 
 
+ENGINE_CACHE_VERSION = "v2.3-p1-p2"
+
+
 @st.cache_data(show_spinner="Đang tải và chấm điểm dữ liệu 12 doanh nghiệp chuẩn VAS...")
-def load_all_evaluations(notes_csv_payload: str, force_refresh: bool = False):
+def load_all_evaluations(
+    notes_csv_payload: str,
+    force_refresh: bool = False,
+    cache_version: str = ENGINE_CACHE_VERSION,
+):
+    _ = cache_version
     notes_df = _notes_from_csv_text(notes_csv_payload)
     all_vas_full: dict[str, pd.DataFrame] = {}
     all_evals: dict[str, pd.DataFrame] = {}
@@ -199,7 +207,14 @@ def load_all_evaluations(notes_csv_payload: str, force_refresh: bool = False):
 
 
 @st.cache_data(show_spinner="Đang tải & chấm điểm BCTC mã tra cứu từ Vietcap IQ...")
-def load_single_company(symbol: str, sector: str, notes_csv_payload: str, force_refresh: bool = False):
+def load_single_company(
+    symbol: str,
+    sector: str,
+    notes_csv_payload: str,
+    force_refresh: bool = False,
+    cache_version: str = ENGINE_CACHE_VERSION,
+):
+    _ = cache_version
     notes_df = _notes_from_csv_text(notes_csv_payload)
     raw = fetch_company_financials(symbol, force_refresh=force_refresh)
     df_vas = map_vas_annual(raw, notes_df=notes_df)
