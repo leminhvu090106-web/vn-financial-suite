@@ -39,6 +39,7 @@ PROJECT_COLS = [
     "Location",
     "Accounting_Channel",
     "Book_Cost_Bn",
+    "Customer_Advances_Bn",
     "Ownership_Pct",
     "NSA_Sqm",
     "Locked_ASP_Mn",
@@ -53,6 +54,7 @@ PROJECT_COLS = [
     "Status",
     "Source_Citation",
     "New_Source_Citation",
+    "Last_Updated",
 ]
 
 
@@ -144,10 +146,11 @@ def load_staging(symbol: str) -> tuple[pd.DataFrame, pd.DataFrame]:
             if col not in df_p.columns:
                 df_p[col] = None
         df_p = df_p[PROJECT_COLS].copy()
-        for str_col in ("Project_Name", "Location", "Accounting_Channel", "Legal_Status", "Status", "Source_Citation", "New_Source_Citation"):
+        for str_col in ("Project_Name", "Location", "Accounting_Channel", "Legal_Status", "Status", "Source_Citation", "New_Source_Citation", "Last_Updated"):
             df_p[str_col] = df_p[str_col].astype("object")
         for num_col in (
             "Book_Cost_Bn",
+            "Customer_Advances_Bn",
             "Ownership_Pct",
             "NSA_Sqm",
             "Locked_ASP_Mn",
@@ -160,6 +163,7 @@ def load_staging(symbol: str) -> tuple[pd.DataFrame, pd.DataFrame]:
             "Delivery_Years",
         ):
             df_p[num_col] = pd.to_numeric(df_p[num_col], errors="coerce")
+        df_p["Customer_Advances_Bn"] = df_p["Customer_Advances_Bn"].fillna(0.0)
     else:
         df_p = pd.DataFrame(columns=PROJECT_COLS)
 
@@ -266,6 +270,7 @@ def apply_delta_sync_projects(
                 "Location": prop.get("Location", ""),
                 "Accounting_Channel": prop.get("Accounting_Channel", "INVENTORY_154"),
                 "Book_Cost_Bn": prop.get("Book_Cost_Bn", 0.0),
+                "Customer_Advances_Bn": prop.get("Customer_Advances_Bn", 0.0) or 0.0,
                 "Ownership_Pct": prop.get("Ownership_Pct", 1.0),
                 "NSA_Sqm": prop.get("NSA_Sqm", 0.0),
                 "Locked_ASP_Mn": None,  # TUYỆT ĐỐI KHÔNG TỰ KHÓA
@@ -280,6 +285,7 @@ def apply_delta_sync_projects(
                 "Status": "DRAFT",
                 "Source_Citation": "",
                 "New_Source_Citation": new_cite,
+                "Last_Updated": now_str,
             }
             df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
             name_to_idx[pname] = len(df) - 1
@@ -289,10 +295,12 @@ def apply_delta_sync_projects(
             locked_asp = df.at[idx, "Locked_ASP_Mn"]
             df.at[idx, "AI_Proposed_ASP_Mn"] = new_asp
             df.at[idx, "New_Source_Citation"] = new_cite
+            df.at[idx, "Last_Updated"] = now_str
             # Điền giá trị mặc định cho 4 cột mới nếu bảng cũ chưa có
             for col_d, def_v in (
                 ("Accounting_Channel", prop.get("Accounting_Channel", "INVENTORY_154")),
                 ("Book_Cost_Bn", prop.get("Book_Cost_Bn", 0.0)),
+                ("Customer_Advances_Bn", prop.get("Customer_Advances_Bn", 0.0) or 0.0),
                 ("Net_ASP_Factor", prop.get("Net_ASP_Factor", 0.82)),
                 ("Remaining_Cash_Inflow_Pct", prop.get("Remaining_Cash_Inflow_Pct", 1.0)),
                 ("Legal_Discount_Pct", prop.get("Legal_Discount_Pct", 0.15)),
@@ -312,16 +320,17 @@ def apply_delta_sync_projects(
     return df, stats
 
 
-def approve_all_proposals(symbol: str) -> tuple[int, int]:
+def approve_all_proposals(symbol: str, skip_keys: set[str] | None = None) -> tuple[int, int]:
     """
     Hành động tường minh của người dùng (Human-in-the-Loop):
     Duyệt chép AI_Proposed_Value -> Locked_Value và đổi Status -> LOCKED.
     """
     df_a, df_p = load_staging(symbol)
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    skip_keys = skip_keys or set()
     cnt_a = 0
     for i in df_a.index:
-        if df_a.at[i, "Status"] in ("DRAFT", "UPDATE_AVAILABLE") and not _is_missing(df_a.at[i, "AI_Proposed_Value"]):
+        if df_a.at[i, "Param_Key"] not in skip_keys and df_a.at[i, "Status"] in ("DRAFT", "UPDATE_AVAILABLE") and not _is_missing(df_a.at[i, "AI_Proposed_Value"]):
             df_a.at[i, "Locked_Value"] = df_a.at[i, "AI_Proposed_Value"]
             if not _is_missing(df_a.at[i, "New_Source_Citation"]):
                 df_a.at[i, "Source_Citation"] = df_a.at[i, "New_Source_Citation"]
@@ -337,6 +346,7 @@ def approve_all_proposals(symbol: str) -> tuple[int, int]:
                 if not _is_missing(df_p.at[i, "New_Source_Citation"]):
                     df_p.at[i, "Source_Citation"] = df_p.at[i, "New_Source_Citation"]
                 df_p.at[i, "Status"] = "LOCKED"
+                df_p.at[i, "Last_Updated"] = now_str
                 cnt_p += 1
 
     save_staging(symbol, df_a, df_p)

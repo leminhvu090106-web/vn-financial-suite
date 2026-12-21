@@ -6,6 +6,7 @@ Chạy bằng lệnh: streamlit run app.py --server.port 8502
 from __future__ import annotations
 
 import pandas as pd
+from datetime import datetime
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
@@ -23,7 +24,7 @@ from src.report_exporter import (
     export_valuation_pdf,
 )
 from src.staging_manager import approve_all_proposals, load_staging, save_staging
-from src.sync_api_data import sync_company_data
+from src.sync_api_data import load_market_live_cache, sync_company_data
 from src.valuation_engine import evaluate_valuation
 
 st.set_page_config(
@@ -56,7 +57,7 @@ if not symbols:
 def _format_symbol_label(sym: str) -> str:
     try:
         c = load_forensic_contract(sym)
-        sec_short = "BĐS" if c["sector"] == SECTOR_REAL_ESTATE else "XD"
+        sec_short = "BOT" if c["sector"] == SECTOR_BOT_INFRA else ("BĐS" if c["sector"] == SECTOR_REAL_ESTATE else "XD")
         lvl = c["forensic_gate"]["risk_level"]
         return f"{sym} — {c['company_name']} [{sec_short} | {lvl}]"
     except Exception:
@@ -202,12 +203,20 @@ with tab_staging:
         "Mọi giá trị do API/AI mới quét về nằm ở cột `AI_Proposed_Value` (`DRAFT` / `UPDATE_AVAILABLE`) và không bao giờ ghi đè `Locked_Value`."
     )
 
+    market_cache = load_market_live_cache(selected_symbol)
+    if market_cache.get("corporate_action_warning"):
+        st.error(market_cache.get("corporate_action_note", "Corporate Action Guard: manual share-count review required."))
+
     n_pending_a = int(df_assumptions["Status"].isin(["DRAFT", "UPDATE_AVAILABLE"]).sum()) if not df_assumptions.empty else 0
     n_pending_p = int(df_projects["Status"].isin(["DRAFT", "UPDATE_AVAILABLE"]).sum()) if not df_projects.empty else 0
 
     b1, b2 = st.columns([1, 2])
     if b1.button(f"✅ Duyệt & Khóa tất cả đề xuất ({n_pending_a + n_pending_p} dòng)", type="primary", width="stretch"):
-        ca, cp = approve_all_proposals(selected_symbol)
+        market_cache = load_market_live_cache(selected_symbol)
+        guarded_shares = bool(market_cache.get("block_auto_approve_shares"))
+        ca, cp = approve_all_proposals(selected_symbol, skip_keys={"shares_outstanding_mn"} if guarded_shares else None)
+        if guarded_shares:
+            st.warning("Corporate Action Guard đang chặn duyệt tự động số cổ phiếu. Hãy xác minh nguồn và khóa `shares_outstanding_mn` thủ công.")
         st.success(f"Đã duyệt khóa {ca} giả định và {cp} dự án vào Locked_Value! Valuation Engine đã cập nhật tức thì.")
         st.rerun()
 
@@ -239,6 +248,7 @@ with tab_staging:
                     help="INVENTORY_154: Tồn kho hợp nhất | JV_ASSOC_222: Liên doanh/Liên kết | BCC_RECEIVABLE_138: Hợp tác KD",
                 ),
                 "Book_Cost_Bn": st.column_config.NumberColumn("Book_Cost_Bn (Tỷ)", format="%.1f", help="Giá vốn sổ sách dự án để trừ khỏi NPV tránh tính trùng VCSH"),
+                "Customer_Advances_Bn": st.column_config.NumberColumn("Ứng trước KH (Tỷ)", format="%.1f", help="Người mua trả tiền trước (Mã 312) phân bổ cho dự án để tránh trừ kép RNAV"),
                 "Ownership_Pct": st.column_config.NumberColumn("Ownership_%", format="%.2f"),
                 "NSA_Sqm": st.column_config.NumberColumn("NSA (m2)", format="%.0f"),
                 "Locked_ASP_Mn": st.column_config.NumberColumn("Locked_ASP_Mn (Tr/m2)", format="%.1f"),
@@ -251,13 +261,16 @@ with tab_staging:
         )
 
     if st.button("💾 Lưu chỉnh sửa tay vào Locked_Value (Tính lại tức thì, 0 gọi API)"):
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
         for i in edited_a.index:
             if pd.notna(edited_a.at[i, "Locked_Value"]):
                 edited_a.at[i, "Status"] = "LOCKED"
+                edited_a.at[i, "Last_Updated"] = now_str
         if sector == SECTOR_REAL_ESTATE and not edited_p.empty:
             for i in edited_p.index:
                 if pd.notna(edited_p.at[i, "Locked_ASP_Mn"]):
                     edited_p.at[i, "Status"] = "LOCKED"
+                edited_p.at[i, "Last_Updated"] = now_str
         save_staging(selected_symbol, edited_a, edited_p)
         st.success("Đã lưu `Locked_Value` mới và tính lại định giá tức thì!")
         st.rerun()
@@ -266,9 +279,15 @@ with tab_staging:
 with tab_val:
     if not val_res.get("ready"):
         st.warning(val_res.get("message", "Chưa đủ giả định Locked_Value."))
-        st.write("**Danh sách tham số đang thiếu `Locked_Value`:**", val_res.get("missing_locked_params", []))
+        if val_res.get("missing_locked_params"):
+            st.write("**Danh sách tham số đang thiếu `Locked_Value`:**", val_res.get("missing_locked_params", []))
+        if val_res.get("validation_errors"):
+            for ve in val_res["validation_errors"]:
+                st.error(ve)
         st.stop()
 
+    for warning in val_res.get("model_warnings", []):
+        st.warning(warning)
     upside_pct = val_res["upside_pct"] * 100.0
     w = val_res["wacc_info"]
 
@@ -307,8 +326,6 @@ with tab_val:
                     "Chưa có dự án bóc tách trong `Project_RNAV` — hệ thống đang định giá bảo thủ trên nền **Vốn chủ sở hữu sổ sách trừ Haircut Tồn kho** "
                     "(chưa cộng thặng dư đánh giá lại quỹ đất). Thêm dự án ở Tab 2 để tính thêm Thặng dư dự án."
                 )
-            for mw in val_res.get("model_warnings", []):
-                st.warning(f"⚠️ {mw}")
             fig_wf = go.Figure(
                 go.Waterfall(
                     orientation="v",

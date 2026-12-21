@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import openpyxl
+import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from src.bridge_loader import load_forensic_contract
@@ -26,56 +27,75 @@ from src.staging_manager import (
     approve_all_proposals,
     load_staging,
 )
-from src.valuation_engine import evaluate_valuation
+from src.valuation_engine import evaluate_valuation, get_locked_param_map, run_construction_valuation, run_real_estate_valuation
 
 
 def test_end_to_end() -> None:
-    for sym in ["KDH", "CTD"]:
+    # Read-only regression suite: all approval and sync checks operate on in-memory copies.
+    for sym in ["KDH", "CTD", "HHV"]:
         contract = load_forensic_contract(sym)
         df_a, df_p = load_staging(sym)
+        draft_a = df_a.copy(deep=True)
+        draft_p = df_p.copy(deep=True)
+        for i in draft_a.index:
+            if draft_a.at[i, "Status"] in ("DRAFT", "UPDATE_AVAILABLE") and pd.notna(draft_a.at[i, "AI_Proposed_Value"]):
+                draft_a.at[i, "Locked_Value"] = draft_a.at[i, "AI_Proposed_Value"]
+        for i in draft_p.index:
+            if draft_p.at[i, "Status"] in ("DRAFT", "UPDATE_AVAILABLE") and pd.notna(draft_p.at[i, "AI_Proposed_ASP_Mn"]):
+                draft_p.at[i, "Locked_ASP_Mn"] = draft_p.at[i, "AI_Proposed_ASP_Mn"]
+        res = evaluate_valuation(contract["sector"], draft_a, draft_p)
+        assert res["ready"], f"Valuation failed for {sym}: {res}"
 
-        # 1. Nếu đang ở DRAFT (chưa có Locked_Value), Engine phải trả ready=False
-        pre_res = evaluate_valuation(contract["sector"], df_a, df_p)
-        if not pre_res["ready"]:
-            print(f"[OK] {sym} Human-in-the-Loop guard active (DRAFT blocked): {len(pre_res['missing_locked_params'])} params pending lock")
-            ca, cp = approve_all_proposals(sym)
-            print(f"[OK] {sym} Approved -> Locked: {ca} assumptions, {cp} projects")
-            df_a, df_p = load_staging(sym)
+        if sym == "KDH" and not draft_p.empty:
+            test_projects = draft_p.copy(deep=True)
+            test_projects.loc[test_projects.index[0], "Accounting_Channel"] = "INVENTORY_154"
+            test_projects.loc[test_projects.index[0], "Ownership_Pct"] = 0.6
+            test_projects.loc[test_projects.index[0], "Customer_Advances_Bn"] = 25.0
+            test_res = run_real_estate_valuation(res["locked_params"], test_projects, include_sensitivity=False)
+            row = test_res["projects_df"].iloc[0]
+            assert row["Customer_Advances_Parent_Bn"] == round(25.0 * 0.6, 2)
+            assert row["Reval_Surplus_Bn"] == round(row["Project_NPV_Bn"] - row["Book_Cost_Parent_Bn"] + 15.0, 2)
+            assert abs(test_res["reval_surplus_bn"] - float(test_res["projects_df"]["Reval_Surplus_Bn"].sum())) < 0.1
 
-        # 2. Kiểm chứng Non-destructive Delta Sync: đề xuất giá trị khác -> KHÔNG ghi đè Locked_Value
-        orig_beta = float(df_a.loc[df_a["Param_Key"] == "beta", "Locked_Value"].iloc[0])
-        df_test, st_test = apply_delta_sync_assumptions(
-            df_a,
+        # Non-destructive Delta Sync (in-memory only)
+        orig_beta = float(draft_a.loc[draft_a["Param_Key"] == "beta", "Locked_Value"].iloc[0])
+        df_delta, _ = apply_delta_sync_assumptions(
+            draft_a,
             [{"Param_Key": "beta", "Proposed_Value": orig_beta + 0.25, "Source_Citation": "Test Delta Sync"}],
         )
-        beta_row = df_test.loc[df_test["Param_Key"] == "beta"].iloc[0]
+        beta_row = df_delta.loc[df_delta["Param_Key"] == "beta"].iloc[0]
         assert float(beta_row["Locked_Value"]) == orig_beta, "CRITICAL: Delta Sync overwrote Locked_Value!"
-        assert beta_row["Status"] == "UPDATE_AVAILABLE", f"Expected UPDATE_AVAILABLE, got {beta_row['Status']}"
-        print(f"[OK] {sym} Non-destructive Delta Sync verified (Locked_Value preserved, Status=UPDATE_AVAILABLE)")
+        assert beta_row["Status"] == "UPDATE_AVAILABLE"
 
-        # 3. Chạy Valuation Engine (0 gọi API)
-        res = evaluate_valuation(contract["sector"], df_a, df_p)
-        assert res["ready"], f"Valuation failed for {sym}: {res}"
-        print(
-            f"[OK] Valuation {sym} ({contract['sector']}): Market={res['current_price_vnd']:,.0f} đ | "
-            f"Fair Value={res['fair_value_vnd']:,.0f} đ ({res['upside_pct']*100:+.1f}%) | WACC={res['wacc_used']*100:.2f}%"
-        )
-
-        # 4. Xuất Excel công thức sống & PDF Memo
-        xlsx_bytes = export_valuation_excel(sym, contract, res, df_a, df_p)
+        xlsx_bytes = export_valuation_excel(sym, contract, res, draft_a, draft_p)
         wb = openpyxl.load_workbook(io.BytesIO(xlsx_bytes), data_only=False)
-        f_cnt = sum(
-            1
-            for s in wb.sheetnames
-            for row in wb[s].iter_rows(values_only=True)
-            for v in row
-            if isinstance(v, str) and v.startswith("=")
-        )
-        assert f_cnt >= 10, f"Expected live formulas in Valuation Excel for {sym}, got {f_cnt}"
-
+        formulas = [v for sheet in wb for row in sheet.iter_rows(values_only=True) for v in row if isinstance(v, str) and v.startswith("=")]
+        assert len(formulas) >= 10, f"Expected live formulas in workbook for {sym}"
+        detail = wb["Model_Detail"]
+        detail_text = " ".join(str(v) for row in detail.iter_rows(values_only=True) for v in row if v is not None)
+        if contract["sector"] == "CONSTRUCTION":
+            assert any("MAX(0," in f for f in formulas)
+            assert "NCI" in detail_text and "Parent Equity" in detail_text
+        if contract["sector"] == "REAL_ESTATE_DEV":
+            assert "Ứng trước Công ty mẹ" in detail_text and "Corporate G&A" in detail_text
+            assert any("SUM(M16:M" in f or f == "=0" for f in formulas)
         pdf_bytes = export_valuation_pdf(sym, contract, res)
         assert pdf_bytes[:5] == b"%PDF-"
-        print(f"[OK] Export {sym}: Excel={len(xlsx_bytes):,} bytes ({f_cnt} live formulas) | PDF={len(pdf_bytes):,} bytes")
+        print(f"[OK] {sym} ({contract['sector']}): Fair={res['fair_value_vnd']:,.0f} đ | Excel={len(formulas)} formulas | PDF={len(pdf_bytes):,} bytes")
+
+    # Invalid inputs are rejected at the evaluate boundary.
+    bad_a, bad_p = load_staging("CTD")
+    bad_a = bad_a.copy(deep=True)
+    bad_a.loc[bad_a["Param_Key"] == "shares_outstanding_mn", "Locked_Value"] = 0
+    invalid = evaluate_valuation("CONSTRUCTION", bad_a, bad_p)
+    assert not invalid["ready"] and invalid.get("validation_errors")
+
+    # Verify construction NCI subtraction and limited-liability floor.
+    params = get_locked_param_map(load_staging("CTD")[0])
+    if params:
+        low = dict(params, total_debt_bn=1e9, non_controlling_interest_bn=1e9)
+        r_low = run_construction_valuation(low, include_sensitivity=False)
+        assert r_low["price_fcff_vnd"] == 0 and r_low["price_ev_ebitda_vnd"] == 0
 
 
 def test_dashboard() -> None:

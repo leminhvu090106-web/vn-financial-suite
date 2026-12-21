@@ -141,25 +141,44 @@ def export_valuation_excel(
     pct_s2: set[tuple[int, int]] = set()
     if sector == SECTOR_REAL_ESTATE:
         ws2.append(["Chỉ tiêu RNAV trên nền Parent Equity (trừ NCI Mã 429)", "Giá trị", "Đơn vị"])
-        ws2.append(["GIÁ MỤC TIÊU / CỔ PHIẾU (VND)", "=IFERROR(B11*1000/Valuation_Summary!B14,0)", "VND/CP"])
+        ws2.append(["GIÁ MỤC TIÊU / CỔ PHIẾU (VND)", "=IFERROR(B12*1000/Valuation_Summary!B14,0)", "VND/CP"])
         ws2.append(["Tổng VCSH (Mã 400)", val_res["equity_bn"], "Tỷ VND"])
         ws2.append(["Trừ: Lợi ích cổ đông không kiểm soát (NCI — Mã 429)", val_res["nci_bn"], "Tỷ VND"])
         ws2.append(["VCSH Cổ đông Công ty mẹ (Parent Equity)", "=MAX(0,B3-B4)", "Tỷ VND"])
-        ws2.append(["(+) Tổng thặng dư đánh giá lại dự án DCF", "=SUM(K14:K35)", "Tỷ VND"])
+        project_count = len(val_res["projects_df"])
+        first_row = 16
+        last_row = first_row + project_count - 1
+        ws2.append(["(+) Tổng thặng dư đánh giá lại dự án DCF (đã cộng Ứng trước)", f"=SUM(M{first_row}:M{last_row})" if project_count else "=0", "Tỷ VND"])
         ws2.append(["(-) Haircut Tồn kho còn lại (INVENTORY_154)", f"={val_res['remaining_inv_bn']}*{p['inventory_haircut_pct']}", "Tỷ VND"])
         ws2.append(["(-) Haircut Phải thu vượt ngưỡng / BCC còn lại", f"={val_res['risky_recv_rem_bn']}*{p.get('receivables_haircut_pct', 0.05)}", "Tỷ VND"])
-        ws2.append(["RNAV Trước chiết khấu", "=MAX(0,B5+B6-B7-B8)", "Tỷ VND"])
+        ws2.append(["RNAV Trước G&A Công ty mẹ", "=MAX(0,B5+B6-B7-B8)", "Tỷ VND"])
+        ws2.append(["(-) Chi phí quản lý công ty mẹ (Corporate G&A)", f"=B9*{p.get('corp_overhead_pct', 0.03)}", "Tỷ VND"])
         ws2.append(["Chiết khấu RNAV thị trường", p["nav_discount_pct"], "%"])
-        ws2.append(["RNAV sau chiết khấu thị trường", "=MAX(0,B9*(1-B10))", "Tỷ VND"])
-        pct_s2.add((10, 2))
+        ws2.append(["RNAV sau G&A & Chiết khấu thị trường", "=MAX(0,MAX(0,B9-B10)*(1-B11))", "Tỷ VND"])
+        pct_s2.add((11, 2))
         ws2.append([])
-        ws2.append(["Tên dự án", "Accounting_Channel", "Giá vốn sổ sách (Tỷ)", "SH (%)", "NSA (m2)", "ASP (Tr/m2)", "Net ASP", "Rem. Inflow", "Legal Disc.", "NPV 100% (Tỷ)", "Thặng dư RNAV (Tỷ)"])
-        r_idx = 14
+        ws2.append([
+            "Tên dự án",
+            "Kênh VAS",
+            "Giá vốn 100% (Tỷ)",
+            "Giá vốn Công ty mẹ (Tỷ)",
+            "SH (%)",
+            "NSA (m2)",
+            "ASP (Tr/m2)",
+            "Net ASP",
+            "Rem. Inflow",
+            "Legal Disc.",
+            "NPV 100% (Tỷ)",
+            "Ứng trước Công ty mẹ (Tỷ)",
+            "Thặng dư RNAV (Tỷ)",
+        ])
+        r_idx = first_row
         for _, pr in val_res["projects_df"].iterrows():
             ws2.append([
                 pr["Project_Name"],
                 pr["Accounting_Channel"],
                 pr["Book_Cost_Bn"],
+                pr["Book_Cost_Parent_Bn"],
                 pr["Ownership_Pct"],
                 pr["NSA_Sqm"],
                 pr["ASP_Mn"],
@@ -167,9 +186,10 @@ def export_valuation_excel(
                 pr["Remaining_Inflow_Pct"],
                 pr["Legal_Discount_Pct"],
                 pr["NPV_100pct_Bn"],
-                f"=J{r_idx}*D{r_idx}*(1-I{r_idx})-C{r_idx}",
+                pr["Customer_Advances_Parent_Bn"],
+                f"=K{r_idx}*E{r_idx}*(1-J{r_idx})-D{r_idx}+L{r_idx}",
             ])
-            for c_p in (4, 7, 8, 9):
+            for c_p in (5, 8, 9, 10):
                 pct_s2.add((r_idx, c_p))
             r_idx += 1
     elif sector == SECTOR_BOT_INFRA:
@@ -187,24 +207,27 @@ def export_valuation_excel(
         ws2.append(["Giá mục tiêu — EV/EBITDA Hạ tầng (40%)", "=MAX(0,B10-B11)*1000/Valuation_Summary!B14", "VND/CP"])
     else:
         ws2.append(["Chỉ tiêu Blended Valuation (Xây dựng)", "Giá trị", "Đơn vị / Công thức"])
-        ws2.append(["GIÁ MỤC TIÊU BLENDED (VND/CP)", "=0.4*B11+0.3*B16+0.3*B19", "40% FCFF + 30% Adj P/B + 30% EV/EBITDA"])
+        ws2.append(["GIÁ MỤC TIÊU BLENDED (VND/CP)", "=0.4*B11+0.3*B18+0.3*B22", "40% FCFF + 30% Adj P/B + 30% EV/EBITDA"])
         ws2.append(["Backlog FDI & Hạ tầng công", p["backlog_fdi_infra_bn"], "Tỷ VND"])
         ws2.append(["Backlog BĐS dân dụng", p["backlog_residential_bn"], "Tỷ VND"])
         ws2.append(["Tổng Backlog chuyển tiếp", "=B3+B4", "Tỷ VND"])
         ws2.append(["Doanh thu chuẩn hóa năm tới", p["normalized_rev_bn"], "Tỷ VND"])
-        ws2.append(["Biên EBITDA gia quyền 2 nhóm Backlog", f"=IFERROR((B3*{p['ebitda_margin_fdi_infra']}+B4*{p['ebitda_margin_residential']})/B5, 0.04)", "%"])
+        ws2.append(["Biên EBITDA gia quyền 2 nhóm Backlog", f"=IFERROR((B3*{p['ebitda_margin_fdi_infra']}+B4*{p['ebitda_margin_residential']})/B5,0.04)", "%"])
         ws2.append(["EBITDA chuẩn hóa", "=B6*B7", "Tỷ VND"])
         ws2.append(["ΔNWC theo (DSO - DPO)", f"=B6*{p['nwc_rev_growth']}*({p['dso_days_norm']}-{p['dpo_days_norm']})/365", "Tỷ VND"])
         ws2.append(["FCFF chuẩn hóa (sau ΔNWC)", f"=B8*(1-{p['tax_rate']})-B6*{p['capex_to_rev']}-B9", "Tỷ VND"])
-        ws2.append(["Giá mục tiêu — Normalized FCFF (40%)", f"=(MAX(0,B10*(1+{p['terminal_growth']})/MAX(Valuation_Summary!B12-{p['terminal_growth']},0.025))-({p['total_debt_bn']}-{p['cash_bn']}))*1000/Valuation_Summary!B14", "VND/CP"])
-        ws2.append(["VCSH sổ sách", p["equity_bn"], "Tỷ VND"])
-        ws2.append(["Phải thu vượt ngưỡng (>0.9x VCSH)", f"=MAX(0, {p.get('trade_and_poc_recv_bn', 0.0)}-0.9*B12)", "Tỷ VND"])
-        ws2.append(["Phần vượt ngưỡng CHƯA trích dự phòng Mã 137", f"=MAX(0, B13-{p.get('bad_debt_provision_bn', 0.0)})", "Tỷ VND"])
-        ws2.append(["VCSH điều chỉnh (Adjusted BV)", f"=MAX(0, B12-B14*{p['receivables_haircut_pct']})", "Tỷ VND"])
-        ws2.append(["Giá mục tiêu — Adjusted P/B (30%)", f"=B15*{p['target_pb_multiple']}*1000/Valuation_Summary!B14", "VND/CP"])
+        ws2.append(["Giá mục tiêu — Normalized FCFF (40%)", f"=MAX(0,MAX(0,B10*(1+{p['terminal_growth']})/MAX(Valuation_Summary!B12-{p['terminal_growth']},0.025))-({p['total_debt_bn']}-{p['cash_bn']})-{val_res['nci_bn']})*1000/Valuation_Summary!B14", "VND/CP"])
+        ws2.append(["Tổng VCSH (Mã 400)", val_res["equity_bn"], "Tỷ VND"])
+        ws2.append(["Trừ: Lợi ích cổ đông không kiểm soát (NCI — Mã 429)", val_res["nci_bn"], "Tỷ VND"])
+        ws2.append(["VCSH Cổ đông Công ty mẹ (Parent Equity)", "=MAX(0,B12-B13)", "Tỷ VND"])
+        ws2.append(["Phải thu vượt ngưỡng (>0.9x Parent Equity)", f"=MAX(0,{p.get('trade_and_poc_recv_bn',0.0)}-0.9*B14)", "Tỷ VND"])
+        ws2.append(["Phần vượt ngưỡng CHƯA trích dự phòng Mã 137", f"=MAX(0,B15-{p.get('bad_debt_provision_bn',0.0)})", "Tỷ VND"])
+        ws2.append(["VCSH Công ty mẹ điều chỉnh (Adjusted BV)", f"=MAX(0,B14-B16*{p['receivables_haircut_pct']})", "Tỷ VND"])
+        ws2.append(["Giá mục tiêu — Adjusted P/B (30%)", f"=B17*{p['target_pb_multiple']}*1000/Valuation_Summary!B14", "VND/CP"])
         ws2.append(["EV theo EV/EBITDA mục tiêu", f"=B8*{p['target_ev_ebitda']}", "Tỷ VND"])
         ws2.append(["Nợ vay ròng", f"={p['total_debt_bn']}-{p['cash_bn']}", "Tỷ VND"])
-        ws2.append(["Giá mục tiêu — EV/EBITDA (30%)", "=(B17-B18)*1000/Valuation_Summary!B14", "VND/CP"])
+        ws2.append(["Trừ: Lợi ích cổ đông không kiểm soát (NCI — Mã 429)", val_res["nci_bn"], "Tỷ VND"])
+        ws2.append(["Giá mục tiêu — EV/EBITDA (30%)", "=MAX(0,B19-B20-B21)*1000/Valuation_Summary!B14", "VND/CP"])
         pct_s2.add((7, 2))
     _style_ws(ws2, pct_cells=pct_s2)
 

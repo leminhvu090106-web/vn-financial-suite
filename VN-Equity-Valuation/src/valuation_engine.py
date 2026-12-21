@@ -13,6 +13,7 @@ Lõi Định giá Cổ phiếu tách biệt 2 ngành (valuation_engine.py v1.1) 
 from __future__ import annotations
 
 from typing import Any
+from datetime import datetime
 
 import pandas as pd
 
@@ -28,17 +29,25 @@ def compute_wacc(params: dict[str, float]) -> dict[str, float]:
     kd_pre = params["cost_of_debt_pretax"]
     tax = params["tax_rate"]
     prem_bps = max(0.0, params.get("forensic_risk_premium_bps", 0.0))
+    if params["current_price_vnd"] < 0 or params["shares_outstanding_mn"] <= 0:
+        raise ValueError("Giá cổ phiếu không được âm và số cổ phiếu lưu hành phải lớn hơn 0.")
+    if params["tax_rate"] < 0 or params["tax_rate"] > 1:
+        raise ValueError("Thuế suất TNDN (tax_rate) phải nằm trong khoảng 0–1.")
 
     ke_base = rf + beta * erp
     ke_adj = ke_base + (prem_bps / 10000.0)
     kd_after = kd_pre * (1.0 - tax)
 
     mkt_cap_bn = params["current_price_vnd"] * params["shares_outstanding_mn"] / 1000.0
+    if mkt_cap_bn < 0:
+        raise ValueError("Vốn hóa thị trường (mkt_cap_bn) không được âm.")
     total_debt_bn = max(0.0, params.get("total_debt_bn", 0.0))
     total_cap = mkt_cap_bn + total_debt_bn
     we = mkt_cap_bn / total_cap if total_cap > 0 else 1.0
     wd = total_debt_bn / total_cap if total_cap > 0 else 0.0
     wacc = we * ke_adj + wd * kd_after
+    if wacc <= -0.99:
+        raise ValueError("WACC phải lớn hơn -99%.")
 
     return {
         "ke_base": round(ke_base, 5),
@@ -63,7 +72,7 @@ def _discount_project_100pct(
     start_year: int,
     delivery_years: int,
     wacc: float,
-    base_year: int = 2026,
+    base_year: int | None = None,
 ) -> tuple[float, float, float]:
     """
     Tính Doanh thu thu thuần còn lại, CapEx còn lại và NPV 100% dự án (chuẩn TCDN, không trừ kép Book_Cost):
@@ -75,6 +84,7 @@ def _discount_project_100pct(
           CIT = max(0, Accounting_Profit_Remaining * tax_rate)
       - Future_CF_100 = Shocked_Net_Rev_Rem - Remaining_Capex_100 - CIT -> chiết khấu theo WACC.
     """
+    base_year = datetime.now().year if base_year is None else base_year
     total_net_rev_100 = nsa_sqm * (base_asp_mn * net_asp_factor) / 1000.0
     total_dev_cost_100 = total_net_rev_100 * dev_cost_pct
     remaining_capex_100 = max(0.0, total_dev_cost_100 - max(0.0, book_cost_100pct_bn))
@@ -94,8 +104,10 @@ def _discount_project_100pct(
         w_capex = float(n_yrs - k) / w_denom
         w_inflow = float(k + 1) / w_denom
         cf_k = (shocked_net_rev_rem * w_inflow) - (remaining_capex_100 * w_capex) - (cit_100 * w_inflow)
-        t = max(1, (int(start_year) + k) - base_year + 1)
-        npv_100 += cf_k / ((1.0 + wacc) ** t)
+        year = int(start_year) + k
+        if year >= base_year:
+            t = year - base_year + 1
+            npv_100 += cf_k / ((1.0 + wacc) ** t)
     return round(shocked_net_rev_rem, 2), round(remaining_capex_100, 2), round(npv_100, 2)
 
 
@@ -148,6 +160,9 @@ def run_real_estate_valuation(
         d_yrs = int(p.get("Delivery_Years", 3) or 3)
         channel = str(p.get("Accounting_Channel", "INVENTORY_154") or "INVENTORY_154").strip().upper()
         book_cost = float(p.get("Book_Cost_Bn", 0.0) if pd.notna(p.get("Book_Cost_Bn")) else 0.0)
+        advances = float(p.get("Customer_Advances_Bn", 0.0) if pd.notna(p.get("Customer_Advances_Bn", 0.0)) else 0.0)
+        if not 0 <= own <= 1 or not 0 <= legal_disc <= 1 or not 0 <= rem_inflow <= 1:
+            raise ValueError(f"Dự án {p.get('Project_Name', '')}: Ownership_Pct, Legal_Discount_Pct và Remaining_Cash_Inflow_Pct phải nằm trong khoảng 0–1.")
 
         # Quy đổi Book_Cost đồng nhất giữa tầng 100% dự án và tầng Cổ đông Công ty mẹ theo kênh VAS
         if channel == "INVENTORY_154":
@@ -164,7 +179,8 @@ def run_real_estate_valuation(
         )
         rnav_contrib = round(npv_100 * own * (1.0 - legal_disc), 2)
         # Trừ Book_Cost_Parent đúng 1 lần duy nhất vì Remaining_Capex đã loại Book_Cost đã chi
-        surplus = round(rnav_contrib - book_cost_parent, 2)
+        adv_parent = round(advances * own, 2) if channel == "INVENTORY_154" else round(advances, 2)
+        surplus = round(rnav_contrib - book_cost_parent + adv_parent, 2)
         if surplus < 0:
             neg_surplus_names.append(f"{p['Project_Name']} ({surplus:+,.1f} tỷ)")
 
@@ -181,6 +197,8 @@ def run_real_estate_valuation(
                 "Accounting_Channel": channel,
                 "Book_Cost_Bn": round(book_cost, 2),
                 "Book_Cost_Parent_Bn": book_cost_parent,
+                "Customer_Advances_Bn": advances,
+                "Customer_Advances_Parent_Bn": adv_parent,
                 "Remaining_Capex_100_Bn": rem_capex_100,
                 "Ownership_Pct": own,
                 "NSA_Sqm": nsa,
@@ -197,8 +215,19 @@ def run_real_estate_valuation(
             }
         )
 
-    reval_surplus_total = round(total_proj_rnav - total_proj_book_parent, 2)
+    total_proj_adv_parent = round(sum(float(row["Customer_Advances_Parent_Bn"]) for row in proj_rows), 2)
+    reval_surplus_total = round(total_proj_rnav - total_proj_book_parent + total_proj_adv_parent, 2)
     model_warnings: list[str] = []
+    if total_proj_book_154 > proj_inv_total:
+        model_warnings.append(
+            f"[MODEL_WARNING: Book Cost Exceeds Inventory] Tổng giá vốn dự án kênh INVENTORY_154 ({total_proj_book_154:,.1f} tỷ) "
+            f"vượt Tồn kho dự án trên CĐKT ({proj_inv_total:,.1f} tỷ). Cần đối chiếu lại Book_Cost_Bn."
+        )
+    if params.get("customer_advances_bn", 0.0) > 0 and any(float(row["Remaining_Inflow_Pct"]) < 0.99 and float(row["Customer_Advances_Bn"]) == 0 for row in proj_rows):
+        model_warnings.append(
+            "[MODEL_WARNING: Unallocated Customer Advances] Có dự án có Remaining_Inflow_Pct < 100% nhưng Customer_Advances_Bn = 0 "
+            "trong khi doanh nghiệp có số dư Người mua trả tiền trước (Mã 312). Cần phân bổ Customer_Advances_Bn theo dự án để tránh trừ kép RNAV."
+        )
     if neg_surplus_names:
         model_warnings.append(
             "[MODEL_WARNING: Negative Project Surplus] Có dự án cho thặng dư đánh giá lại âm: "
@@ -260,6 +289,7 @@ def run_real_estate_valuation(
         "nci_bn": round(nci_bn, 2),
         "parent_equity_bn": round(parent_eq_bn, 2),
         "total_proj_npv_bn": round(total_proj_rnav, 2),
+        "total_proj_adv_parent_bn": total_proj_adv_parent,
         "reval_surplus_bn": reval_surplus_total,
         "remaining_inv_bn": round(remaining_inv_bn, 2),
         "inv_haircut_bn": inv_haircut_bn,
@@ -336,8 +366,11 @@ def run_construction_valuation(
     delta_nwc_bn = (rev_norm * nwc_g) * ((dso_norm - dpo_norm) / 365.0)
     fcff_norm = ebitda_norm * (1.0 - tax) - rev_norm * capex_r - delta_nwc_bn
     denom = max(wacc - term_g, 0.025)
+    model_warnings = [
+        "[MODEL_WARNING: WACC <= Terminal Growth] WACC nhỏ hơn hoặc bằng tăng trưởng dài hạn (g); mô hình FCFF đang áp sàn mẫu số 2.5% — cần rà soát lại giả định WACC/g."
+    ] if wacc <= term_g else []
     ev_fcff = max(0.0, fcff_norm * (1.0 + term_g) / denom)
-    eq_fcff = max(0.0, ev_fcff - net_debt_bn)
+    eq_fcff = max(0.0, ev_fcff - net_debt_bn - nci_bn)
     price_fcff = (eq_fcff * 1000.0) / shares_mn if shares_mn > 0 else 0.0
 
     # 2. Adjusted P/B trên nền Parent Equity (trừ NCI Mã 429) — KHÔNG phạt trùng dự phòng Mã 137 (30%)
@@ -350,7 +383,7 @@ def run_construction_valuation(
 
     # 3. EV/EBITDA (30%) — chặn sàn Limited Liability >= 0
     ev_mult = ebitda_norm * target_ev_ebitda
-    eq_mult = max(0.0, ev_mult - net_debt_bn)
+    eq_mult = max(0.0, ev_mult - net_debt_bn - nci_bn)
     price_ev_ebitda = (eq_mult * 1000.0) / shares_mn if shares_mn > 0 else 0.0
 
     fair_value_vnd = 0.40 * price_fcff + 0.30 * price_pb + 0.30 * price_ev_ebitda
@@ -388,6 +421,7 @@ def run_construction_valuation(
         dso_sensitivity = pd.DataFrame(dso_rows)
 
     return {
+        "model_warnings": model_warnings,
         "method": "Blended (40% Normalized FCFF có ΔNWC + 30% Adjusted P/B chuẩn Mã 137 + 30% EV/EBITDA)",
         "wacc_info": wacc_info,
         "wacc_used": round(wacc, 5),
@@ -500,6 +534,7 @@ def run_bot_infra_valuation(
         "method": "Blended Hạ tầng BOT (60% SOTP + Toll-Road DCF hữu hạn + 40% EV/EBITDA Hạ tầng)",
         "wacc_info": wacc_info,
         "wacc_used": round(wacc, 5),
+        "model_warnings": [],
         "annual_toll_rev_bn": round(toll_rev, 1),
         "toll_ebitda_bn": round(ebitda_toll_bn, 1),
         "remaining_concession_yrs": rem_yrs,
@@ -579,6 +614,24 @@ def evaluate_valuation(
             "message": "Chưa đủ giả định ở trạng thái LOCKED. Vui lòng duyệt khóa các tham số DRAFT trong Tab Data Room & Delta Sync trước khi định giá.",
         }
 
+    validation_errors = []
+    if locked.get("current_price_vnd", 0) < 0:
+        validation_errors.append("Giá cổ phiếu hiện tại không được âm.")
+    if locked.get("shares_outstanding_mn", 0) <= 0:
+        validation_errors.append("Số cổ phiếu lưu hành phải lớn hơn 0.")
+    for key in ("tax_rate", "nav_discount_pct", "corp_overhead_pct"):
+        if key in locked and not 0 <= locked[key] <= 1:
+            validation_errors.append(f"Tham số {key} phải nằm trong khoảng 0–1.")
+    if sector == SECTOR_REAL_ESTATE and not 0 <= locked.get("inventory_haircut_pct", 0) <= 1:
+        validation_errors.append("Tham số inventory_haircut_pct phải nằm trong khoảng 0–1.")
+    if validation_errors:
+        return {"ready": False, "validation_errors": validation_errors, "message": "Giả định đầu vào không hợp lệ: " + " ".join(validation_errors)}
+
+    try:
+        compute_wacc(locked)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+        return {"ready": False, "validation_errors": [str(exc)], "message": f"Không thể định giá do đầu vào không hợp lệ: {exc}"}
+
     if sector == SECTOR_REAL_ESTATE:
         res = run_real_estate_valuation(locked, df_projects)
     elif sector == SECTOR_BOT_INFRA:
@@ -586,5 +639,6 @@ def evaluate_valuation(
     else:
         res = run_construction_valuation(locked)
     res["ready"] = True
+    res["validation_errors"] = []
     res["locked_params"] = locked
     return res

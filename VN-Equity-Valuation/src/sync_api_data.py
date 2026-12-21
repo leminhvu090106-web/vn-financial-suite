@@ -102,7 +102,13 @@ def load_market_live_cache(symbol: str) -> dict[str, Any]:
     p = DATA_ROOM_DIR / symbol.upper().strip() / "market_live.json"
     if p.exists():
         with p.open("r", encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+        try:
+            fetched = datetime.strptime(data.get("fetched_at", ""), "%Y-%m-%d %H:%M:%S")
+            data["market_data_age_days"] = max(0, (datetime.now() - fetched).days)
+        except (TypeError, ValueError):
+            pass
+        return data
     return {}
 
 
@@ -155,41 +161,46 @@ def sync_company_data(symbol: str, fetch_live_api: bool = True) -> dict[str, Any
     api_shares_mn = mkt.get("shares_outstanding_mn")
     shares_proposal = api_shares_mn
     shares_cite = f"Vietcap IQ Live ({mkt.get('fetched_at', '')})"
-
     mkt["statutory_shares_mn"] = round(statutory_shares_mn, 2) if statutory_shares_mn > 0 else None
     mkt["treasury_shares_cost_bn"] = round(treasury_cost_bn, 2)
-    mkt["share_mismatch_pct"] = 0.0
     mkt["shares_overridden"] = False
     mkt["corporate_action_warning"] = False
+    mkt["block_auto_approve_shares"] = False
+    mkt["corporate_action_severe"] = False
+    mkt["share_mismatch_pct"] = 0.0
     mkt["corporate_action_note"] = ""
+    price = mkt.get("current_price_vnd")
+    market_cap = mkt.get("api_market_cap_bn")
+    implied_shares_mn = round(float(market_cap) * 1000.0 / float(price), 2) if market_cap and price and float(price) > 0 else None
+    mkt["implied_shares_mn"] = implied_shares_mn
+    if shares_proposal is None and implied_shares_mn is not None:
+        shares_proposal = implied_shares_mn
+        shares_cite = f"Implied shares = Market Cap / Price ({mkt.get('fetched_at', '')})"
+    legs = [("API shares", api_shares_mn), ("Implied shares", implied_shares_mn), ("VAS 411/10", statutory_shares_mn or None)]
+    valid_legs = [(name, float(value)) for name, value in legs if value is not None and float(value) > 0]
+    mismatches = []
+    max_diff = 0.0
+    for i, (name_a, value_a) in enumerate(valid_legs):
+        for name_b, value_b in valid_legs[i + 1:]:
+            diff = abs(value_a - value_b) / max(value_a, value_b)
+            max_diff = max(max_diff, diff)
+            if diff > 0.05:
+                mismatches.append(f"{name_a} vs {name_b}: {diff:.1%}")
+    if mismatches:
+        severe = max_diff > 0.40
+        mkt["share_mismatch_pct"] = round(max_diff, 4)
+        mkt["corporate_action_warning"] = True
+        mkt["block_auto_approve_shares"] = True
+        mkt["corporate_action_severe"] = severe
+        values = "; ".join(f"{name}={float(value):,.2f}M" if value is not None else f"{name}=thiếu" for name, value in legs)
+        mkt["corporate_action_note"] = (
+            f"[DATA_WARNING: Corporate Action Guard 3 chân] {values}. Lệch: "
+            + "; ".join(mismatches)
+            + (" [NGHIÊM TRỌNG >40%]" if severe else "")
+            + ". Không tự động khóa số cổ phiếu; cần xác minh thủ công."
+        )
 
-    if statutory_shares_mn > 0 and api_shares_mn and float(api_shares_mn) > 0:
-        diff_pct = abs(float(api_shares_mn) - statutory_shares_mn) / statutory_shares_mn
-        mkt["share_mismatch_pct"] = round(diff_pct, 4)
-        treasury_hint = f" (Lưu ý có Cổ phiếu quỹ Mã 415 = {treasury_cost_bn:,.1f} tỷ)" if abs(treasury_cost_bn) > 1e-3 else ""
-        if diff_pct > 0.40:
-            # Lệch cực đoan (> 40%, dấu hiệu lỗi nhân đôi hoặc sai đơn vị API) -> tự động thay bằng Mã 411/10
-            shares_proposal = round(statutory_shares_mn, 2)
-            shares_cite = f"VAS Mã 411/10 Override ({q_lbl} — API={api_shares_mn}M lệch {diff_pct*100:.1f}%)"
-            mkt["shares_overridden"] = True
-            mkt["corporate_action_warning"] = True
-            mkt["corporate_action_note"] = (
-                f"[DATA_WARNING: API Share Count Overridden by VAS Charter Capital] "
-                f"Số CP từ API ({float(api_shares_mn):,.2f}M) lệch cực đoan {diff_pct*100:.1f}% (> 40%) "
-                f"so với Vốn điều lệ VAS Mã 411/10 ({statutory_shares_mn:,.2f}M){treasury_hint}. "
-                f"Hệ thống đã tự động đề xuất dùng {statutory_shares_mn:,.2f}M CP làm mẫu số."
-            )
-        elif diff_pct > 0.05:
-            # Lệch 5% - 40% (có thể do chia cổ tức CP/phát hành thêm sau kỳ BCTC hoặc CP quỹ) -> cảnh báo Human-in-the-Loop
-            mkt["corporate_action_warning"] = True
-            mkt["corporate_action_note"] = (
-                f"[DATA_WARNING: Share Count vs VAS Charter Capital Mismatch] "
-                f"Số CP từ API ({float(api_shares_mn):,.2f}M) lệch {diff_pct*100:.1f}% so với Vốn điều lệ VAS Mã 411/10 "
-                f"({statutory_shares_mn:,.2f}M){treasury_hint}. Giữ nguyên số API (tránh lỗi trễ kỳ BCTC nếu mới chia cổ tức CP), "
-                "đề nghị kiểm tra đối chiếu trước khi khóa."
-            )
-
-    # Lưu lại market_live.json kèm kết quả kiểm tra chéo Mã 411
+    # Persist three-leg cross-check without replacing API shares with charter capital.
     d_sym = DATA_ROOM_DIR / sym
     d_sym.mkdir(parents=True, exist_ok=True)
     with (d_sym / "market_live.json").open("w", encoding="utf-8") as f:
