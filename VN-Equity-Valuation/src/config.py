@@ -4,6 +4,7 @@ Tự động kết nối tới Data Contract JSON xuất ra từ dự án VAS-Fo
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -11,7 +12,11 @@ KNOWLEDGE_BASE_DIR = BASE_DIR / "knowledge_base"
 DATA_ROOM_DIR = BASE_DIR / "data_room"
 
 # Đường dẫn mặc định tới thư mục exports của VAS-Forensic-Risk (cùng nằm trên Desktop)
-FORENSIC_BRIDGE_DIR = BASE_DIR.parent / "VAS-Forensic-Risk" / "exports"
+FORENSIC_BRIDGE_DIR = Path(
+    os.environ.get("VAS_FORENSIC_BRIDGE_DIR")
+    or str(BASE_DIR.parent / "VAS-Forensic-Risk" / "exports")
+)
+MAX_MARKET_DATA_AGE_DAYS = 7
 
 SECTOR_REAL_ESTATE = "REAL_ESTATE_DEV"
 SECTOR_CONSTRUCTION = "CONSTRUCTION"

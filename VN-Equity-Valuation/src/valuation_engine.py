@@ -362,14 +362,37 @@ def run_construction_valuation(
     cur_price = params["current_price_vnd"]
 
     # 1. Normalized FCFF có ΔNWC theo (DSO - DPO) (40%) — chặn sàn Limited Liability >= 0
-    ebitda_norm = rev_norm * blended_ebitda_m
-    delta_nwc_bn = (rev_norm * nwc_g) * ((dso_norm - dpo_norm) / 365.0)
-    fcff_norm = ebitda_norm * (1.0 - tax) - rev_norm * capex_r - delta_nwc_bn
+    depreciation_r = max(0.0, params.get("depreciation_to_rev", 0.012))
+    rev_1 = rev_norm
+    rev_0 = rev_1 / (1.0 + nwc_g) if (1.0 + nwc_g) > 0.1 else rev_1
+    g_2 = 0.5 * (nwc_g + term_g)
+    rev_2 = rev_1 * (1.0 + g_2)
+    rev_3 = rev_2 * (1.0 + term_g)
+    schedule_rows = []
+    pv_explicit = 0.0
+    prev_rev = rev_0
+    for year, revenue in enumerate((rev_1, rev_2, rev_3), start=1):
+        ebitda_t = revenue * blended_ebitda_m
+        dep_t = revenue * depreciation_r
+        ebit_t = ebitda_t - dep_t
+        tax_t = max(0.0, ebit_t) * tax
+        capex_t = revenue * capex_r
+        dnwc_t = (revenue - prev_rev) * ((dso_norm - dpo_norm) / 365.0)
+        fcff_t = ebitda_t - tax_t - capex_t - dnwc_t
+        pv_fcff_t = fcff_t / ((1.0 + wacc) ** year)
+        pv_explicit += pv_fcff_t
+        schedule_rows.append({"Year": year, "Revenue_Bn": revenue, "EBITDA_Bn": ebitda_t, "Depreciation_Bn": dep_t, "EBIT_Bn": ebit_t, "Tax_Bn": tax_t, "CapEx_Bn": capex_t, "Delta_NWC_Bn": dnwc_t, "FCFF_Bn": fcff_t, "PV_FCFF_Bn": pv_fcff_t})
+        prev_rev = revenue
+    ebitda_norm = rev_1 * blended_ebitda_m
+    delta_nwc_bn = schedule_rows[0]["Delta_NWC_Bn"]
+    fcff_norm = schedule_rows[0]["FCFF_Bn"]
     denom = max(wacc - term_g, 0.025)
     model_warnings = [
         "[MODEL_WARNING: WACC <= Terminal Growth] WACC nhỏ hơn hoặc bằng tăng trưởng dài hạn (g); mô hình FCFF đang áp sàn mẫu số 2.5% — cần rà soát lại giả định WACC/g."
     ] if wacc <= term_g else []
-    ev_fcff = max(0.0, fcff_norm * (1.0 + term_g) / denom)
+    terminal_value = max(0.0, schedule_rows[2]["FCFF_Bn"] * (1.0 + term_g) / denom)
+    pv_terminal = terminal_value / ((1.0 + wacc) ** 3)
+    ev_fcff = max(0.0, pv_explicit + pv_terminal)
     eq_fcff = max(0.0, ev_fcff - net_debt_bn - nci_bn)
     price_fcff = (eq_fcff * 1000.0) / shares_mn if shares_mn > 0 else 0.0
 
@@ -431,6 +454,9 @@ def run_construction_valuation(
         "backlog_coverage_yrs": round(backlog_cov, 2),
         "blended_ebitda_margin": round(blended_ebitda_m, 4),
         "ebitda_norm_bn": round(ebitda_norm, 2),
+        "fcff_schedule_df": pd.DataFrame(schedule_rows),
+        "pv_fcff_explicit_bn": round(pv_explicit, 2),
+        "pv_terminal_bn": round(pv_terminal, 2),
         "delta_nwc_bn": round(delta_nwc_bn, 2),
         "fcff_norm_bn": round(fcff_norm, 2),
         "excess_recv_bn": round(excess_recv_bn, 2),
@@ -475,6 +501,9 @@ def run_bot_infra_valuation(
     g_traffic = traffic_g_override if traffic_g_override is not None else params["toll_traffic_growth"]
     rem_yrs = max(1, int(round(params["remaining_concession_yrs"])))
     maint_capex_pct = max(0.0, params.get("toll_maint_capex_pct", 0.05))
+    toll_dep_ratio = min(1.0, max(0.0, params.get("toll_dep_to_ebitda", 0.35)))
+    overhaul_cycle = max(1, int(round(params.get("major_overhaul_cycle_yrs", 5.0))))
+    overhaul_pct = max(0.0, params.get("major_overhaul_pct", 0.08))
     other_assets_bn = max(0.0, params.get("other_assets_net_bn", 0.0))
     target_ev_ebitda = params["target_ev_ebitda"]
 
@@ -491,17 +520,24 @@ def run_bot_infra_valuation(
     # 1) BOT Toll-Road DCF (60%): chiết khấu từng năm đến hết thời hạn thu phí
     pv_bot_concessions = 0.0
     fcf_yr1 = 0.0
+    total_overhaul = 0.0
+    bot_rows = []
     for t in range(1, rem_yrs + 1):
         rev_t = toll_rev * ((1.0 + g_traffic) ** t)
         ebitda_t = rev_t * toll_ebitda_m
         # Thuế TNDN thực tế trên thu phí (sau khấu hao hạ tầng ~40% EBITDA) & duy tu định kỳ
-        ebt_est_t = ebitda_t * 0.60
+        depreciation_t = ebitda_t * toll_dep_ratio
+        ebt_est_t = ebitda_t - depreciation_t
         tax_t = max(0.0, ebt_est_t) * tax
         maint_t = rev_t * maint_capex_pct
-        fcf_t = ebitda_t - tax_t - maint_t
+        overhaul_t = rev_t * overhaul_pct if overhaul_pct > 0 and t % overhaul_cycle == 0 else 0.0
+        total_overhaul += overhaul_t
+        fcf_t = ebitda_t - tax_t - maint_t - overhaul_t
+        pv_t = fcf_t / ((1.0 + wacc) ** t)
         if t == 1:
             fcf_yr1 = fcf_t
-        pv_bot_concessions += fcf_t / ((1.0 + wacc) ** t)
+        pv_bot_concessions += pv_t
+        bot_rows.append({"Year": t, "Revenue_Bn": rev_t, "EBITDA_Bn": ebitda_t, "Depreciation_Bn": depreciation_t, "Tax_Bn": tax_t, "Maintenance_Bn": maint_t, "Overhaul_Bn": overhaul_t, "FCF_Bn": fcf_t, "PV_FCF_Bn": pv_t})
 
     ev_sotp_bn = pv_bot_concessions + other_assets_bn
     eq_sotp_bn = max(0.0, ev_sotp_bn - net_debt_bn - nci_bn)
@@ -535,6 +571,8 @@ def run_bot_infra_valuation(
         "wacc_info": wacc_info,
         "wacc_used": round(wacc, 5),
         "model_warnings": [],
+        "bot_schedule_df": pd.DataFrame(bot_rows),
+        "total_overhaul_bn": round(total_overhaul, 2),
         "annual_toll_rev_bn": round(toll_rev, 1),
         "toll_ebitda_bn": round(ebitda_toll_bn, 1),
         "remaining_concession_yrs": rem_yrs,

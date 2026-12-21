@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
 from src.bridge_loader import load_forensic_contract
 from src.config import (
     DATA_ROOM_DIR,
+    MAX_MARKET_DATA_AGE_DAYS,
     DEFAULT_ERP,
     DEFAULT_RF_RATE,
     DEFAULT_TAX_RATE,
@@ -106,10 +107,32 @@ def load_market_live_cache(symbol: str) -> dict[str, Any]:
         try:
             fetched = datetime.strptime(data.get("fetched_at", ""), "%Y-%m-%d %H:%M:%S")
             data["market_data_age_days"] = max(0, (datetime.now() - fetched).days)
+            data["stale_market_data"] = data["market_data_age_days"] > MAX_MARKET_DATA_AGE_DAYS
+            if data["stale_market_data"]:
+                data["stale_warning_note"] = (
+                    f"Dữ liệu thị trường đã cũ: cập nhật lúc {data.get('fetched_at')} "
+                    f"({data['market_data_age_days']} ngày trước; ngưỡng {MAX_MARKET_DATA_AGE_DAYS} ngày)."
+                )
+            else:
+                data["stale_warning_note"] = ""
         except (TypeError, ValueError):
             pass
         return data
     return {}
+
+
+def load_web_draft_seed_info(symbol: str) -> dict[str, Any]:
+    """Return optional freshness and verification metadata from the web seed."""
+    seed_path = DATA_ROOM_DIR / symbol.upper().strip() / "raw_docs" / "web_draft_seed.json"
+    defaults: dict[str, Any] = {"as_of_date": None, "verified": False, "source_note": ""}
+    if not seed_path.exists():
+        return defaults
+    try:
+        with seed_path.open("r", encoding="utf-8") as f:
+            metadata = json.load(f).get("metadata", {})
+        return {**defaults, **{key: metadata.get(key, default) for key, default in defaults.items()}}
+    except (OSError, json.JSONDecodeError, AttributeError, TypeError):
+        return defaults
 
 
 def _load_web_draft_seeds(symbol: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -606,6 +629,15 @@ def sync_company_data(symbol: str, fetch_live_api: bool = True) -> dict[str, Any
                 },
             ]
         )
+
+    if sector == SECTOR_CONSTRUCTION:
+        proposals.append({"Param_Key": "depreciation_to_rev", "Param_Label": "Khấu hao / Doanh thu chuẩn hóa", "Category": "Định giá Xây dựng (FCFF)", "Data_Tier": "ANALYST_INPUT", "Unit": "Tỷ lệ", "Proposed_Value": 0.012, "Source_Citation": "Giả định tùy chọn; cần rà soát theo doanh nghiệp"})
+    elif sector == SECTOR_BOT_INFRA:
+        proposals.extend([
+            {"Param_Key": "toll_dep_to_ebitda", "Param_Label": "Khấu hao / EBITDA BOT", "Category": "Định giá BOT", "Data_Tier": "ANALYST_INPUT", "Unit": "Tỷ lệ", "Proposed_Value": 0.35, "Source_Citation": "Giả định tùy chọn; cần rà soát theo dự án"},
+            {"Param_Key": "major_overhaul_cycle_yrs", "Param_Label": "Chu kỳ đại tu", "Category": "Định giá BOT", "Data_Tier": "ANALYST_INPUT", "Unit": "Năm", "Proposed_Value": 5.0, "Source_Citation": "Giả định tùy chọn; cần rà soát theo dự án"},
+            {"Param_Key": "major_overhaul_pct", "Param_Label": "Đại tu / Doanh thu thu phí", "Category": "Định giá BOT", "Data_Tier": "ANALYST_INPUT", "Unit": "Tỷ lệ", "Proposed_Value": 0.08, "Source_Citation": "Giả định tùy chọn; cần rà soát theo dự án"},
+        ])
 
     # Nạp thêm dữ liệu API_WEB_DRAFT thật từ raw_docs/web_draft_seed.json (nếu có)
     web_assumptions, web_projects = _load_web_draft_seeds(sym)

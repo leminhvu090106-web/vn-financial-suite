@@ -23,7 +23,7 @@ from src.report_exporter import (
     export_valuation_excel,
     export_valuation_pdf,
 )
-from src.staging_manager import approve_all_proposals, load_staging, save_staging
+from src.staging_manager import approve_all_proposals, approve_selected_proposals, load_staging, save_staging
 from src.sync_api_data import load_market_live_cache, sync_company_data
 from src.valuation_engine import evaluate_valuation
 
@@ -206,6 +206,25 @@ with tab_staging:
     market_cache = load_market_live_cache(selected_symbol)
     if market_cache.get("corporate_action_warning"):
         st.error(market_cache.get("corporate_action_note", "Corporate Action Guard: manual share-count review required."))
+    if market_cache.get("stale_market_data"):
+        st.warning(market_cache.get("stale_warning_note", "Dữ liệu thị trường đã quá hạn."))
+    review_note = st.text_input("Ghi chú duyệt / lý do chỉnh sửa (Review_Note)", key=f"review_note_{selected_symbol}")
+
+    pending_a = df_assumptions[df_assumptions["Status"].isin(["DRAFT", "UPDATE_AVAILABLE"])] if not df_assumptions.empty else df_assumptions
+    pending_p = df_projects[df_projects["Status"].isin(["DRAFT", "UPDATE_AVAILABLE"])] if not df_projects.empty else df_projects
+    with st.expander("Duyệt chọn lọc từng dòng", expanded=False):
+        a_keys = st.multiselect("Tham số cần duyệt", pending_a["Param_Key"].astype(str).tolist() if not pending_a.empty else [], key=f"approve_a_{selected_symbol}")
+        p_names = st.multiselect("Dự án cần duyệt", pending_p["Project_Name"].astype(str).tolist() if not pending_p.empty else [], key=f"approve_p_{selected_symbol}")
+        if a_keys:
+            st.dataframe(pending_a[pending_a["Param_Key"].isin(a_keys)], hide_index=True)
+        if p_names:
+            st.dataframe(pending_p[pending_p["Project_Name"].isin(p_names)], hide_index=True)
+        if st.button("✅ Duyệt & Khóa các dòng đã chọn", key=f"approve_selected_{selected_symbol}"):
+            if market_cache.get("block_auto_approve_shares") and "shares_outstanding_mn" in a_keys:
+                st.error("Corporate Action Guard yêu cầu xác minh và khóa số cổ phiếu thủ công.")
+            else:
+                approve_selected_proposals(selected_symbol, a_keys, p_names, review_note)
+                st.rerun()
 
     n_pending_a = int(df_assumptions["Status"].isin(["DRAFT", "UPDATE_AVAILABLE"]).sum()) if not df_assumptions.empty else 0
     n_pending_p = int(df_projects["Status"].isin(["DRAFT", "UPDATE_AVAILABLE"]).sum()) if not df_projects.empty else 0
@@ -214,7 +233,7 @@ with tab_staging:
     if b1.button(f"✅ Duyệt & Khóa tất cả đề xuất ({n_pending_a + n_pending_p} dòng)", type="primary", width="stretch"):
         market_cache = load_market_live_cache(selected_symbol)
         guarded_shares = bool(market_cache.get("block_auto_approve_shares"))
-        ca, cp = approve_all_proposals(selected_symbol, skip_keys={"shares_outstanding_mn"} if guarded_shares else None)
+        ca, cp = approve_all_proposals(selected_symbol, skip_keys={"shares_outstanding_mn"} if guarded_shares else None, review_note=review_note)
         if guarded_shares:
             st.warning("Corporate Action Guard đang chặn duyệt tự động số cổ phiếu. Hãy xác minh nguồn và khóa `shares_outstanding_mn` thủ công.")
         st.success(f"Đã duyệt khóa {ca} giả định và {cp} dự án vào Locked_Value! Valuation Engine đã cập nhật tức thì.")
@@ -266,10 +285,14 @@ with tab_staging:
             if pd.notna(edited_a.at[i, "Locked_Value"]):
                 edited_a.at[i, "Status"] = "LOCKED"
                 edited_a.at[i, "Last_Updated"] = now_str
+                if review_note:
+                    edited_a.at[i, "Review_Note"] = review_note
         if sector == SECTOR_REAL_ESTATE and not edited_p.empty:
             for i in edited_p.index:
                 if pd.notna(edited_p.at[i, "Locked_ASP_Mn"]):
                     edited_p.at[i, "Status"] = "LOCKED"
+                    if review_note:
+                        edited_p.at[i, "Review_Note"] = review_note
                 edited_p.at[i, "Last_Updated"] = now_str
         save_staging(selected_symbol, edited_a, edited_p)
         st.success("Đã lưu `Locked_Value` mới và tính lại định giá tức thì!")
@@ -400,6 +423,15 @@ with tab_val:
             fig_bar.add_hline(y=val_res["current_price_vnd"], line_dash="dash", line_color="#DC2626", annotation_text="Giá thị trường")
             fig_bar.update_layout(height=360, showlegend=False, margin=dict(l=15, r=15, t=20, b=20))
             st.plotly_chart(fig_bar, width="stretch")
+
+            st.markdown("#### Dự báo FCFF 3 năm và Terminal Value")
+            st.dataframe(val_res["fcff_schedule_df"], hide_index=True, width="stretch")
+            st.caption(f"PV FCFF 3 năm: {val_res['pv_fcff_explicit_bn']:,.2f} tỷ | PV Terminal Value: {val_res['pv_terminal_bn']:,.2f} tỷ")
+
+    if sector == SECTOR_BOT_INFRA:
+        with st.expander("Lịch dòng tiền BOT và đại tu định kỳ"):
+            st.dataframe(val_res["bot_schedule_df"], hide_index=True, width="stretch")
+            st.caption(f"Tổng chi phí đại tu trong thời hạn nhượng quyền: {val_res['total_overhaul_bn']:,.2f} tỷ VND")
 
     with col_right:
         st.subheader("Ma trận Độ nhạy 5×5 (Sensitivity Matrix)")

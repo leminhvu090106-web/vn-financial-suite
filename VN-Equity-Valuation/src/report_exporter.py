@@ -205,18 +205,26 @@ def export_valuation_excel(
         ws2.append(["EV theo EV/EBITDA Hạ tầng", f"=B4*{p['target_ev_ebitda']}+B7*0.5", "Tỷ VND"])
         ws2.append(["Nợ vay ròng + NCI (Mã 429)", "=B8", "Tỷ VND"])
         ws2.append(["Giá mục tiêu — EV/EBITDA Hạ tầng (40%)", "=MAX(0,B10-B11)*1000/Valuation_Summary!B14", "VND/CP"])
+        bot_first = 15
+        bot_last = bot_first + len(val_res["bot_schedule_df"]) - 1
+        ws2.cell(row=6, column=2, value=f"=SUM(I{bot_first}:I{bot_last})" if bot_last >= bot_first else "=0")
+        ws2.append([])
+        ws2.append(["Năm", "DT thu phí (Tỷ)", "EBITDA (Tỷ)", "Khấu hao (Tỷ)", "Thuế TNDN (Tỷ)", "Duy tu (Tỷ)", "Đại tu định kỳ (Tỷ)", "FCF (Tỷ)", "PV FCF (Tỷ)"])
+        for offset, (_, bot_row) in enumerate(val_res["bot_schedule_df"].iterrows()):
+            r = bot_first + offset
+            ws2.append([int(bot_row["Year"]), f"=$B$3*(1+{p['toll_traffic_growth']})^A{r}", f"=B{r}*{p['toll_ebitda_margin']}", f"=C{r}*{p.get('toll_dep_to_ebitda',0.35)}", f"=MAX(0,C{r}-D{r})*{p['tax_rate']}", f"=B{r}*{p.get('toll_maint_capex_pct',0.05)}", f"=IF(AND({p.get('major_overhaul_pct',0.08)}>0,MOD(A{r},{max(1,int(round(p.get('major_overhaul_cycle_yrs',5.0))))})=0),B{r}*{p.get('major_overhaul_pct',0.08)},0)", f"=C{r}-E{r}-F{r}-G{r}", f"=H{r}/(1+Valuation_Summary!B12)^A{r}"])
     else:
         ws2.append(["Chỉ tiêu Blended Valuation (Xây dựng)", "Giá trị", "Đơn vị / Công thức"])
-        ws2.append(["GIÁ MỤC TIÊU BLENDED (VND/CP)", "=0.4*B11+0.3*B18+0.3*B22", "40% FCFF + 30% Adj P/B + 30% EV/EBITDA"])
+        ws2.append(["GIÁ MỤC TIÊU BLENDED (VND/CP)", "=0.4*B11+0.3*B18+0.3*B22", "40% FCFF 3Y + 30% Adj P/B + 30% EV/EBITDA"])
         ws2.append(["Backlog FDI & Hạ tầng công", p["backlog_fdi_infra_bn"], "Tỷ VND"])
         ws2.append(["Backlog BĐS dân dụng", p["backlog_residential_bn"], "Tỷ VND"])
         ws2.append(["Tổng Backlog chuyển tiếp", "=B3+B4", "Tỷ VND"])
-        ws2.append(["Doanh thu chuẩn hóa năm tới", p["normalized_rev_bn"], "Tỷ VND"])
+        ws2.append(["Doanh thu chuẩn hóa năm 1", p["normalized_rev_bn"], "Tỷ VND"])
         ws2.append(["Biên EBITDA gia quyền 2 nhóm Backlog", f"=IFERROR((B3*{p['ebitda_margin_fdi_infra']}+B4*{p['ebitda_margin_residential']})/B5,0.04)", "%"])
-        ws2.append(["EBITDA chuẩn hóa", "=B6*B7", "Tỷ VND"])
-        ws2.append(["ΔNWC theo (DSO - DPO)", f"=B6*{p['nwc_rev_growth']}*({p['dso_days_norm']}-{p['dpo_days_norm']})/365", "Tỷ VND"])
-        ws2.append(["FCFF chuẩn hóa (sau ΔNWC)", f"=B8*(1-{p['tax_rate']})-B6*{p['capex_to_rev']}-B9", "Tỷ VND"])
-        ws2.append(["Giá mục tiêu — Normalized FCFF (40%)", f"=MAX(0,MAX(0,B10*(1+{p['terminal_growth']})/MAX(Valuation_Summary!B12-{p['terminal_growth']},0.025))-({p['total_debt_bn']}-{p['cash_bn']})-{val_res['nci_bn']})*1000/Valuation_Summary!B14", "VND/CP"])
+        ws2.append(["EBITDA chuẩn hóa năm 1", "=B6*B7", "Tỷ VND"])
+        ws2.append(["ΔNWC năm 1 theo (DSO - DPO)", "=H25", "Tỷ VND"])
+        ws2.append(["FCFF năm 1 (sau D&A, Thuế, CapEx, ΔNWC)", "=I25", "Tỷ VND"])
+        ws2.append(["Giá mục tiêu — FCFF 3 năm + TV (40%)", f"=MAX(0,B30-({p['total_debt_bn']}-{p['cash_bn']})-{val_res['nci_bn']})*1000/Valuation_Summary!B14", "VND/CP"])
         ws2.append(["Tổng VCSH (Mã 400)", val_res["equity_bn"], "Tỷ VND"])
         ws2.append(["Trừ: Lợi ích cổ đông không kiểm soát (NCI — Mã 429)", val_res["nci_bn"], "Tỷ VND"])
         ws2.append(["VCSH Cổ đông Công ty mẹ (Parent Equity)", "=MAX(0,B12-B13)", "Tỷ VND"])
@@ -228,6 +236,15 @@ def export_valuation_excel(
         ws2.append(["Nợ vay ròng", f"={p['total_debt_bn']}-{p['cash_bn']}", "Tỷ VND"])
         ws2.append(["Trừ: Lợi ích cổ đông không kiểm soát (NCI — Mã 429)", val_res["nci_bn"], "Tỷ VND"])
         ws2.append(["Giá mục tiêu — EV/EBITDA (30%)", "=MAX(0,B19-B20-B21)*1000/Valuation_Summary!B14", "VND/CP"])
+        ws2.append([])
+        ws2.append(["Năm", "Doanh thu (Tỷ)", "EBITDA (Tỷ)", "Khấu hao (Tỷ)", "EBIT (Tỷ)", "Thuế TNDN (Tỷ)", "CapEx (Tỷ)", "ΔNWC (Tỷ)", "FCFF (Tỷ)", "PV FCFF (Tỷ)"])
+        margin_formula = f"=IFERROR((B3*{p['ebitda_margin_fdi_infra']}+B4*{p['ebitda_margin_residential']})/B5,0.5*({p['ebitda_margin_fdi_infra']}+{p['ebitda_margin_residential']}))"
+        ws2.append([1, "=B6", f"=B25*({margin_formula[1:]})", f"=B25*{max(0.0,p.get('depreciation_to_rev',0.012))}", "=C25-D25", f"=MAX(0,E25)*{p['tax_rate']}", f"=B25*{p['capex_to_rev']}", f"=IF(1+{p.get('nwc_rev_growth',0.05)}>0.1,(B25-B25/(1+{p.get('nwc_rev_growth',0.05)}))*({p['dso_days_norm']}-{p['dpo_days_norm']})/365,0)", "=C25-F25-G25-H25", "=I25/(1+Valuation_Summary!B12)^A25"])
+        ws2.append([2, f"=B25*(1+0.5*({p.get('nwc_rev_growth',0.05)}+{p['terminal_growth']}))", f"=B26*({margin_formula[1:]})", f"=B26*{max(0.0,p.get('depreciation_to_rev',0.012))}", "=C26-D26", f"=MAX(0,E26)*{p['tax_rate']}", f"=B26*{p['capex_to_rev']}", f"=(B26-B25)*({p['dso_days_norm']}-{p['dpo_days_norm']})/365", "=C26-F26-G26-H26", "=I26/(1+Valuation_Summary!B12)^A26"])
+        ws2.append([3, f"=B26*(1+{p['terminal_growth']})", f"=B27*({margin_formula[1:]})", f"=B27*{max(0.0,p.get('depreciation_to_rev',0.012))}", "=C27-D27", f"=MAX(0,E27)*{p['tax_rate']}", f"=B27*{p['capex_to_rev']}", f"=(B27-B26)*({p['dso_days_norm']}-{p['dpo_days_norm']})/365", "=C27-F27-G27-H27", "=I27/(1+Valuation_Summary!B12)^A27"])
+        ws2.append(["Terminal Value (Năm 3)", "=MAX(0,I27*(1+"+str(p['terminal_growth'])+")/MAX(Valuation_Summary!B12-"+str(p['terminal_growth'])+",0.025))", "PV Terminal Value", "=B28/(1+Valuation_Summary!B12)^3"])
+        ws2.append(["Tổng PV FCFF 3 năm", "=SUM(J25:J27)", "PV Terminal Value", "=D28"])
+        ws2.append(["Tổng EV theo FCFF 3Y + TV", "=MAX(0,B29+D28)", "", ""])
         pct_s2.add((7, 2))
     _style_ws(ws2, pct_cells=pct_s2)
 
@@ -485,6 +502,11 @@ def export_ai_audit_markdown(
     ]
     if ca_warn:
         lines.extend([f"> ⚠️ **{ca_note}**", ""])
+    if mkt_live.get("stale_market_data"):
+        lines.extend([f"> ⚠️ **{mkt_live.get('stale_warning_note', 'Dữ liệu thị trường đã cũ.')}**", ""])
+    lines.append(
+        f"- Corporate Action Guard 3 chân: API={mkt_live.get('shares_outstanding_mn')}M | implied={mkt_live.get('implied_shares_mn')}M | VAS 411/10={mkt_live.get('statutory_shares_mn')}M | warning={mkt_live.get('corporate_action_warning', False)} | block_auto_approve={mkt_live.get('block_auto_approve_shares', False)} | severe={mkt_live.get('corporate_action_severe', False)}"
+    )
     for mw in val_res.get("model_warnings", []):
         lines.extend([f"> ⚠️ **{mw}**", ""])
     stat_sh = mkt_live.get("statutory_shares_mn")
@@ -596,6 +618,9 @@ def export_ai_audit_markdown(
                 f"- PV Dòng tiền trạm thu phí BOT: `{val_res['pv_bot_concessions_bn']:,.1f}` tỷ + Tài sản ngoài BOT: `{val_res['other_assets_net_bn']:,.1f}` tỷ = EV SOTP: `{val_res['ev_sotp_bn']:,.1f}` tỷ",
                 f"- Trừ Nợ vay ròng (`{val_res['net_debt_bn']:,.1f}` tỷ) & NCI Mã 429 (`{val_res['nci_bn']:,.1f}` tỷ)",
                 f"- **60% SOTP + BOT Toll-Road DCF:** `{val_res['price_sotp_vnd']:,.0f}` đ | **40% EV/EBITDA Hạ tầng:** `{val_res['price_ev_ebitda_vnd']:,.0f}` đ",
+                f"- Tổng đại tu theo lịch: `{val_res.get('total_overhaul_bn', 0.0):,.2f}` tỷ VND",
+                "",
+                _df_to_md_table(val_res.get("bot_schedule_df")),
             ])
         else:
             lines.extend([
@@ -604,6 +629,10 @@ def export_ai_audit_markdown(
                 f"- Biên EBITDA gia quyền: `{val_res['blended_ebitda_margin']*100:.2f}%` → EBITDA chuẩn hóa = `{val_res['ebitda_norm_bn']:,.1f}` tỷ | ΔNWC = `{val_res['delta_nwc_bn']:,.1f}` tỷ | FCFF = `{val_res['fcff_norm_bn']:,.1f}` tỷ",
                 f"- Adjusted P/B: Phải thu vượt ngưỡng (>0.9x VCSH) = `{val_res['excess_recv_bn']:,.1f}` tỷ | Chưa dự phòng Mã 137 = `{val_res['unprovisioned_excess_bn']:,.1f}` tỷ | Khấu trừ = `{val_res['recv_haircut_bn']:,.1f}` tỷ → VCSH điều chỉnh = `{val_res['adj_equity_bn']:,.1f}` tỷ",
                 f"- **40% Normalized FCFF:** `{val_res['price_fcff_vnd']:,.0f}` đ | **30% Adjusted P/B:** `{val_res['price_pb_vnd']:,.0f}` đ | **30% EV/EBITDA:** `{val_res['price_ev_ebitda_vnd']:,.0f}` đ",
+                "",
+                "### Lịch FCFF 3 năm và Terminal Value",
+                _df_to_md_table(val_res.get("fcff_schedule_df")),
+                f"PV FCFF explicit = `{val_res.get('pv_fcff_explicit_bn', 0.0):,.2f}` tỷ; PV terminal = `{val_res.get('pv_terminal_bn', 0.0):,.2f}` tỷ.",
             ])
 
         if val_res.get("sensitivity") is not None:

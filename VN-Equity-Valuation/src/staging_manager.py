@@ -32,6 +32,7 @@ ASSUMPTION_COLS = [
     "Source_Citation",
     "New_Source_Citation",
     "Last_Updated",
+    "Review_Note",
 ]
 
 PROJECT_COLS = [
@@ -55,12 +56,12 @@ PROJECT_COLS = [
     "Source_Citation",
     "New_Source_Citation",
     "Last_Updated",
+    "Review_Note",
 ]
 
 
 def get_staging_path(symbol: str) -> Path:
     d = DATA_ROOM_DIR / symbol.upper().strip()
-    (d / "raw_docs").mkdir(parents=True, exist_ok=True)
     return d / "assumptions_staging.xlsx"
 
 
@@ -129,24 +130,28 @@ def load_staging(symbol: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     if not path.exists():
         return pd.DataFrame(columns=ASSUMPTION_COLS), pd.DataFrame(columns=PROJECT_COLS)
 
-    xl = pd.ExcelFile(path)
-    df_a = pd.read_excel(xl, sheet_name="Key_Assumptions") if "Key_Assumptions" in xl.sheet_names else pd.DataFrame(columns=ASSUMPTION_COLS)
+    with pd.ExcelFile(path) as xl:
+        sheet_names = xl.sheet_names
+        df_a = pd.read_excel(xl, sheet_name="Key_Assumptions") if "Key_Assumptions" in sheet_names else pd.DataFrame(columns=ASSUMPTION_COLS)
+        df_p_raw = pd.read_excel(xl, sheet_name="Project_RNAV") if "Project_RNAV" in sheet_names else None
     for col in ASSUMPTION_COLS:
         if col not in df_a.columns:
             df_a[col] = None
     df_a = df_a[ASSUMPTION_COLS].copy()
-    for str_col in ("Param_Key", "Param_Label", "Category", "Data_Tier", "Unit", "Status", "Source_Citation", "New_Source_Citation", "Last_Updated"):
+    for str_col in ("Param_Key", "Param_Label", "Category", "Data_Tier", "Unit", "Status", "Source_Citation", "New_Source_Citation", "Last_Updated", "Review_Note"):
         df_a[str_col] = df_a[str_col].astype("object")
     for num_col in ("Locked_Value", "AI_Proposed_Value"):
         df_a[num_col] = pd.to_numeric(df_a[num_col], errors="coerce")
+    df_a["Review_Note"] = df_a["Review_Note"].fillna("")
 
-    if "Project_RNAV" in xl.sheet_names:
-        df_p = pd.read_excel(xl, sheet_name="Project_RNAV")
+    if df_p_raw is not None:
+        df_p = df_p_raw
         for col in PROJECT_COLS:
             if col not in df_p.columns:
                 df_p[col] = None
         df_p = df_p[PROJECT_COLS].copy()
-        for str_col in ("Project_Name", "Location", "Accounting_Channel", "Legal_Status", "Status", "Source_Citation", "New_Source_Citation", "Last_Updated"):
+        df_p["Review_Note"] = df_p["Review_Note"].fillna("")
+        for str_col in ("Project_Name", "Location", "Accounting_Channel", "Legal_Status", "Status", "Source_Citation", "New_Source_Citation", "Last_Updated", "Review_Note"):
             df_p[str_col] = df_p[str_col].astype("object")
         for num_col in (
             "Book_Cost_Bn",
@@ -173,6 +178,16 @@ def load_staging(symbol: str) -> tuple[pd.DataFrame, pd.DataFrame]:
 def save_staging(symbol: str, df_assumptions: pd.DataFrame, df_projects: pd.DataFrame | None = None) -> Path:
     """Lưu assumptions_staging.xlsx có định dạng màu trạng thái."""
     path = get_staging_path(symbol)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df_assumptions = df_assumptions.copy()
+    for col in ASSUMPTION_COLS:
+        if col not in df_assumptions.columns:
+            df_assumptions[col] = "" if col == "Review_Note" else None
+    if df_projects is not None:
+        df_projects = df_projects.copy()
+        for col in PROJECT_COLS:
+            if col not in df_projects.columns:
+                df_projects[col] = 0.0 if col == "Customer_Advances_Bn" else "" if col in ("Review_Note", "Last_Updated") else None
     wb = Workbook()
 
     ws_a = wb.active
@@ -256,6 +271,10 @@ def apply_delta_sync_projects(
 ) -> tuple[pd.DataFrame, dict[str, int]]:
     """Non-destructive Delta Sync cho danh mục dự án BĐS (Project_RNAV)."""
     df = df_existing.copy() if not df_existing.empty else pd.DataFrame(columns=PROJECT_COLS)
+    for col in PROJECT_COLS:
+        if col not in df.columns:
+            df[col] = "" if col in ("Review_Note", "Last_Updated") else None
+    df["Customer_Advances_Bn"] = pd.to_numeric(df["Customer_Advances_Bn"], errors="coerce").fillna(0.0)
     stats = {"added": 0, "update_available": 0, "unchanged": 0}
     name_to_idx = {str(df.at[i, "Project_Name"]): i for i in df.index}
 
@@ -320,7 +339,11 @@ def apply_delta_sync_projects(
     return df, stats
 
 
-def approve_all_proposals(symbol: str, skip_keys: set[str] | None = None) -> tuple[int, int]:
+def approve_all_proposals(
+    symbol: str,
+    skip_keys: set[str] | None = None,
+    review_note: str = "",
+) -> tuple[int, int]:
     """
     Hành động tường minh của người dùng (Human-in-the-Loop):
     Duyệt chép AI_Proposed_Value -> Locked_Value và đổi Status -> LOCKED.
@@ -336,6 +359,8 @@ def approve_all_proposals(symbol: str, skip_keys: set[str] | None = None) -> tup
                 df_a.at[i, "Source_Citation"] = df_a.at[i, "New_Source_Citation"]
             df_a.at[i, "Status"] = "LOCKED"
             df_a.at[i, "Last_Updated"] = now_str
+            if review_note:
+                df_a.at[i, "Review_Note"] = review_note
             cnt_a += 1
 
     cnt_p = 0
@@ -347,8 +372,54 @@ def approve_all_proposals(symbol: str, skip_keys: set[str] | None = None) -> tup
                     df_p.at[i, "Source_Citation"] = df_p.at[i, "New_Source_Citation"]
                 df_p.at[i, "Status"] = "LOCKED"
                 df_p.at[i, "Last_Updated"] = now_str
+                if review_note:
+                    df_p.at[i, "Review_Note"] = review_note
                 cnt_p += 1
 
+    save_staging(symbol, df_a, df_p)
+    return cnt_a, cnt_p
+
+
+def approve_selected_proposals(
+    symbol: str,
+    assumption_keys: set[str] | list[str] | None = None,
+    project_names: set[str] | list[str] | None = None,
+    review_note: str = "",
+) -> tuple[int, int]:
+    """Approve only selected assumption keys and project names."""
+    selected_keys = set(assumption_keys or [])
+    selected_projects = set(project_names or [])
+    df_a, df_p = load_staging(symbol)
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    cnt_a = cnt_p = 0
+    for i in df_a.index:
+        if (
+            str(df_a.at[i, "Param_Key"]) in selected_keys
+            and df_a.at[i, "Status"] in ("DRAFT", "UPDATE_AVAILABLE")
+            and not _is_missing(df_a.at[i, "AI_Proposed_Value"])
+        ):
+            df_a.at[i, "Locked_Value"] = df_a.at[i, "AI_Proposed_Value"]
+            if not _is_missing(df_a.at[i, "New_Source_Citation"]):
+                df_a.at[i, "Source_Citation"] = df_a.at[i, "New_Source_Citation"]
+            df_a.at[i, "Status"] = "LOCKED"
+            df_a.at[i, "Last_Updated"] = now_str
+            if review_note:
+                df_a.at[i, "Review_Note"] = review_note
+            cnt_a += 1
+    for i in df_p.index:
+        if (
+            str(df_p.at[i, "Project_Name"]) in selected_projects
+            and df_p.at[i, "Status"] in ("DRAFT", "UPDATE_AVAILABLE")
+            and not _is_missing(df_p.at[i, "AI_Proposed_ASP_Mn"])
+        ):
+            df_p.at[i, "Locked_ASP_Mn"] = df_p.at[i, "AI_Proposed_ASP_Mn"]
+            if not _is_missing(df_p.at[i, "New_Source_Citation"]):
+                df_p.at[i, "Source_Citation"] = df_p.at[i, "New_Source_Citation"]
+            df_p.at[i, "Status"] = "LOCKED"
+            df_p.at[i, "Last_Updated"] = now_str
+            if review_note:
+                df_p.at[i, "Review_Note"] = review_note
+            cnt_p += 1
     save_staging(symbol, df_a, df_p)
     return cnt_a, cnt_p
 
